@@ -98,6 +98,8 @@ Each detector is a pure function `(match_data, round, player_id) -> list[Finding
 
 *As built (T14–T15):* thresholds, severity formulas and known false positives are documented at the top of each module in `apps/api/app/analysis/detectors/`. Differences from the table: D4 has no view angles, so "first contact" is the player's first shot or first damage exchanged with the killer; D5 reports flashes **thrown by the player** that blinded teammates or themselves; D8 covers the CT side after a plant only; D10 counts entry kills on the T side only (D6 records every opening duel as context). D2 checks rifles, snipers and pistols only.
 
+**30 November (policy v1.4, owner's own Ancient reviews in `data/labels/pawel-notes-2026-11-30.json`):** D5 is a `mistake` only when an enemy hit a blinded teammate before the blind wore off or two or more teammates were blinded, otherwise `context`. A D10 trade kill needs the revenge kill within 3 s and the teammate's death within 15 m (v1.3 allowed 5 s at any distance); the `tradeKills` statistic keeps the 5 s rule. Both thresholds are guesses to tune on more reviews.
+
 **20 November correction (RR13):** the D1/D2 rows above supersede their original behaviour. D2 now abstains on pistols, SMGs, shotguns and scoped weapons; a speed proxy cannot independently establish a mistake. D10 personal trades and the `tradeKills` statistic require the same fresh 5 m eligibility evidence as D1. Ranker and agent verifier prevent repeated findings and overlapping selected windows. [Research, source inventory, validation and remaining evidence requirements](DETECTION-QUALITY-RESEARCH-2026-11-20.md).
 
 ### 4.4 Finding contract

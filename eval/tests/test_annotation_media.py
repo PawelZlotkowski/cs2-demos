@@ -23,7 +23,11 @@ def test_context_clamps_to_round_and_uses_saved_ticks(client):
     assert (clip['start'], clip['end'], clip['startTick'], clip['endTick']) == (0, 6, 640, 1024)
     assert client.get(BASE).json()[0]['state'] == 'queued'
     assert 'lease' not in clip
-    assert client.post(BASE, headers=HEADERS, json={'anchor': 9, 'before': 3, 'after': 10}).json()['end'] == 10
+    # A round-ending kill keeps 3 s of post-round aftermath (round 2 starts 5 s later); the final round has none.
+    tail = client.post(BASE, headers=HEADERS, json={'anchor': 9, 'before': 3, 'after': 10}).json()
+    assert (tail['end'], tail['endTick'], tail['contextClamped']) == (13, 1472, True)
+    final = BASE.replace('rounds/1/', 'rounds/2/')
+    assert client.post(final, headers=HEADERS, json={'anchor': 9, 'before': 3, 'after': 10}).json()['end'] == 10
 
 
 @pytest.mark.parametrize('body', [dict(anchor=11), dict(anchor=0, before=0, after=0),

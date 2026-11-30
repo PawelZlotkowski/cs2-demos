@@ -19,6 +19,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.models.contracts import ClipStatus, MomentClip, SelectedMoment
+from app.processing.time_utils import post_round_tail
 from app.processing.video_clips import (
     _video_executor,
     csdm_analyze,
@@ -47,8 +48,9 @@ def moment_clip_url(match_id: str, player_id: str, clip_job_id: str) -> str:
     return f"/matches/{match_id}/players/{player_id}/clips/{clip_job_id}.mp4"
 
 
-def moment_window(moment: SelectedMoment, duration: float | None) -> tuple[float, float]:
-    """The window the coach picked (plus optional padding), inside the round, at most 60 s."""
+def moment_window(moment: SelectedMoment, duration: float | None, tail: float = 0.0) -> tuple[float, float]:
+    """The window the coach picked (plus optional padding), inside the round plus ``tail``
+    post-round seconds, at most 60 s."""
     if not all(math.isfinite(v) for v in (moment.t0, moment.t1)) or moment.t1 <= moment.t0:
         raise ValueError("Moment has an invalid time window.")
     if duration is not None and (not math.isfinite(duration) or duration <= 0):
@@ -56,7 +58,9 @@ def moment_window(moment: SelectedMoment, duration: float | None) -> tuple[float
     t0 = max(0.0, moment.t0 - max(0.0, settings.csdm_moment_pad_before))
     t1 = moment.t1 + settings.csdm_moment_pad_after
     if duration is not None:
-        t1 = min(t1, duration)
+        if t0 >= duration:
+            raise ValueError("Moment is outside the round.")
+        t1 = min(t1, duration + tail)
     t1 = min(t1, t0 + MAX_CLIP_SECONDS)
     # Preserve sub-tenth round bounds; rounding upwards could request ticks
     # outside the round. Reject empty/out-of-range windows instead of inventing time.
@@ -77,9 +81,11 @@ def queue_moment_clips(match_id: str, player_id: str, repository: MatchRepositor
         return 0
     moments = repository.analysis.moments(match_id, player_id)
     repository.analysis.unlink_moment_clips(match_id, player_id)
+    tick_rate = int((record.get("match") or {}).get("tickRate") or 64)
     for m in moments:
-        row = _round_row(record, m.round)
-        t0, t1 = moment_window(m, float(row["durationSec"]) if row else None)
+        row, after = _round_row(record, m.round), _round_row(record, m.round + 1)
+        tail = post_round_tail(int(row["endTick"]), int(after["startTick"]) if after else None, tick_rate) if row else 0.0
+        t0, t1 = moment_window(m, float(row["durationSec"]) if row else None, tail)
         repository.analysis.queue_clip(match_id, player_id, m.round, t0, t1, moment_id=m.id)
     return len(moments)
 

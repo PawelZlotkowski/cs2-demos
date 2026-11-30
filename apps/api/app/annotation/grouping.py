@@ -1,7 +1,7 @@
 """One review per overlapping play, scoped by the caller to one demo/player."""
 from copy import deepcopy
 
-GROUPING_VERSION = 'overlapping-plays-v2'
+GROUPING_VERSION = 'overlapping-plays-v3'  # v3: whole play spans and a post-round tail
 
 
 def review_key(footage, finding=None):

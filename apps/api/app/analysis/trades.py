@@ -14,6 +14,13 @@ from app.analysis.match_data import Kill, RoundData, UNITS_TO_M
 
 TRADE_RADIUS_M = 5.0
 TRADE_WINDOW_S = 5.0
+# Praising a trade kill is stricter than excusing a death (owner's own clip
+# reviews, 30 Nov 2026, Ancient train match). Both values are guesses to tune:
+# a revenge kill 4.7-5 s later was "too long after ... to be considered a trade
+# kill" (1.9 s drew no complaint), so the strict end of the 3-5 s convention;
+# 25.5 m apart was "too far from each other", 6.5 m was not questioned.
+TRADE_KILL_WINDOW_S = 3.0
+TRADE_KILL_RADIUS_M = 15.0
 MAX_POSITION_AGE_S = 0.25  # Two 8 Hz intervals; stale/missing data abstains.
 
 
@@ -26,7 +33,7 @@ class NearbyDeath:
     outcome: str
 
 
-def nearby_deaths(rd: RoundData, player_id: str) -> list[NearbyDeath]:
+def nearby_deaths(rd: RoundData, player_id: str, radius_m: float = TRADE_RADIUS_M) -> list[NearbyDeath]:
     side = rd.sides.get(player_id)
     if side not in ("T", "CT"):
         return []
@@ -52,7 +59,7 @@ def nearby_deaths(rd: RoundData, player_id: str) -> list[NearbyDeath]:
         if not player or not player[4] or victim_pos is None:
             continue
         separation = math.dist(player[:3], victim_pos) * UNITS_TO_M
-        if not math.isfinite(separation) or separation > TRADE_RADIUS_M + 1e-9:
+        if not math.isfinite(separation) or separation > radius_m + 1e-9:
             continue
         deadline = min(death.t + TRADE_WINDOW_S, rd.duration)
         response = next((k for k in kills if k.victim == death.attacker
@@ -74,11 +81,19 @@ def nearby_deaths(rd: RoundData, player_id: str) -> list[NearbyDeath]:
 
 
 def successful_trades(rd: RoundData, player_id: str) -> list[NearbyDeath]:
-    """One positive finding/count per revenge kill, even after a multi-kill."""
+    """One positive finding/count per revenge kill, even after a multi-kill.
+
+    A revenge kill is a trade kill only when it is quick and the two players
+    were playing together: within ``TRADE_KILL_WINDOW_S`` and
+    ``TRADE_KILL_RADIUS_M``. Aleksander's reviews (24 Nov 2026) praised revenge
+    kills up to 4.9 s later and 6 to 30 m away; the owner's reviews (30 Nov
+    2026) rejected those as trade kills, and the owner's definition is used.
+    The 5 m radius still decides whether a missed trade was the player's to make.
+    """
     out, seen = [], set()
-    for event in nearby_deaths(rd, player_id):
+    for event in nearby_deaths(rd, player_id, radius_m=TRADE_KILL_RADIUS_M):
         response = event.response
-        if event.outcome == "traded" and response is not None:
+        if event.outcome == "traded" and response is not None and event.observed_s <= TRADE_KILL_WINDOW_S + 1e-9:
             key = (response.tick, response.victim)
             if key not in seen:
                 seen.add(key)

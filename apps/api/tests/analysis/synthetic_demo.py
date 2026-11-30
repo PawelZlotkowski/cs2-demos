@@ -61,7 +61,9 @@ def build() -> ParsedDemo:
     hurts = pd.DataFrame(
         [{"tick": 1995, "attacker_steamid": ct1, "user_steamid": t1, "dmg_health": 40, "weapon": "m4a1"}]
     )
-    blinds = pd.DataFrame([{"tick": 1500, "attacker_steamid": t1, "user_steamid": t2, "blind_duration": 2.4}])
+    # Two teammates blinded: one alone, with nobody hit, is context and not a mistake (policy v1.4)
+    blinds = pd.DataFrame([{"tick": 1500, "attacker_steamid": t1, "user_steamid": t2, "blind_duration": 2.4},
+                           {"tick": 1500, "attacker_steamid": t1, "user_steamid": T_IDS[2], "blind_duration": 1.6}])
     flashes = pd.DataFrame([{"tick": 1500, "user_steamid": t1, "x": mid[0], "y": mid[1], "z": 0.0}])
     purchases = pd.DataFrame([{"tick": 900, "user_steamid": t1, "weapon": "weapon_ak47"}])
     planted = pd.DataFrame([{"tick": 12000, "user_steamid": t2, "site": 1, "user_X": 0.0, "user_Y": 0.0, "user_Z": 0.0}])

@@ -26,7 +26,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.analysis.ranker import MAX_SAME, MIN_EACH, MIN_GAP_S, MIN_MOMENTS, TARGET, moment_type, rank_moments
+from app.analysis.ranker import (
+    MAX_SAME, MIN_EACH, MIN_GAP_S, MIN_MOMENTS, TARGET, moment_type, play_window, rank_moments,
+)
 from app.coach.templates import render
 from app.models.contracts import Finding, RoundStats, SelectedMoment
 
@@ -45,6 +47,8 @@ CLOCK_RE = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])")
 # A unit after a number that makes it seconds, the only numbers a cited [t:..] backs
 SECONDS_RE = re.compile(r"\s?(?:s|secs?|seconds?|sek\w*|seconden?)\b", re.I)
 SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ\"'(\[])")
+# "round 5" / "rundzie 5" / "ronde 5": a reference to a round, not a measured fact
+ROUND_REF_RE = re.compile(r"\b(?:rounds?|rund\w*|ronde\w*)\s+(\d{1,2})\b", re.I)
 
 CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 # Tool-call syntax a model sometimes writes into its prose instead of calling the tool
@@ -178,7 +182,9 @@ def verify_text(
             for c in citations_in(s) if c in ctx.findings
         ):
             errors.append('A kill finding records zabójstwa/eliminacje, not ciosy or uderzenia. Use correct Polish game terminology.')
-        numbers = _numbers(CLOCK_RE.sub(" ", body))
+        # Naming the round the player asked about ("this data only covers round 5") needs no citation
+        unrounded = ROUND_REF_RE.sub(lambda m: " " if float(m.group(1)) in ctx.extra_numbers else m.group(0), body)
+        numbers = _numbers(CLOCK_RE.sub(" ", unrounded))
         names_zone = any(z in body for z in ctx.zones)
         states_fact = bool(numbers) or names_zone
         # A sentence quoting only history or match totals has no finding to cite
@@ -402,6 +408,10 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
             errors.append(f"{label}: pickedBecause must cite one of its findings, e.g. [{ids[0]}].")
             continue
         lead = min((f for f in cited if f.kind == kind), key=lambda f: -f.severity)
+        lasting = [f for f in cited if f.span]
+        if lasting:  # The model sees only t; code widens the clip to show each lasting play in full.
+            w0, w1 = play_window(lasting)
+            t0, t1 = min(t0, w0), max(t1, w1)
         for other_round, other_t, j, other_t0, other_t1, other_ids in placed:
             if set(ids) & other_ids:
                 errors.append(f"{label}: repeats findings from moment {j}.")

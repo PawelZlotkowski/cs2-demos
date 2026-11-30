@@ -29,6 +29,7 @@ class FindingDraft:
     evidence: dict[str, int | float | str] = field(default_factory=dict)
     other_ids: list[str] = field(default_factory=list)
     zone: str | None = None
+    span: tuple[float, float] | None = None  # round clock start/end of a play that lasts; None = the instant t
 
 
 def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:

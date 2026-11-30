@@ -104,6 +104,13 @@ def test_mixed_kind_chain_is_one_clip_not_two_copies():
     assert set(moments[0].finding_ids) == {"F1", "F2", "F3"}
 
 
+def test_moment_covers_every_kill_of_a_lasting_play():
+    clutch = _f(1, 1, 20, "good", "good_plays", 0.9).model_copy(update={"span": (20.0, 41.0)})
+    multi = _f(2, 2, 60, "good", "good_plays", 0.8).model_copy(update={"span": (48.0, 60.0)})
+    windows = {m.round: (m.t0, m.t1) for m in rank_moments([clutch, multi])}
+    assert windows == {1: (15.0, 44.0), 2: (43.0, 63.0)}
+
+
 def test_long_chains_never_create_long_or_overlapping_clips():
     fs = [_f(i, 1, 5 + i * 6, "mistake", "team_flash", 0.5) for i in range(1, 12)]
     moments = rank_moments(fs)

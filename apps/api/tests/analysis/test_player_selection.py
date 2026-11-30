@@ -66,7 +66,7 @@ def test_choose_player_runs_detectors(parsed_match):
 
     findings = client.get(f"/matches/{mid}/players/{pid}/findings").json()
     assert findings and findings[0]["id"] == "F1"
-    assert {"id", "detector", "kind", "round", "t", "tick", "playerId", "otherIds", "zone", "severity", "evidence", "summary", "template"} == set(findings[0])
+    assert {"id", "detector", "kind", "round", "t", "tick", "playerId", "otherIds", "zone", "severity", "evidence", "summary", "template", "span"} == set(findings[0])
     r1 = client.get(f"/matches/{mid}/players/{pid}/findings", params={"round": 1, "kind": "mistake"}).json()
     assert r1 and all(f["round"] == 1 and f["kind"] == "mistake" for f in r1)
     stats = client.get(f"/matches/{mid}/players/{pid}/round-stats").json()

@@ -1,5 +1,15 @@
 from app.analysis.detectors import team_flash
-from tests.analysis.builders import blind, grenade, kill, match, round_, w
+from tests.analysis.builders import blind, grenade, hurt, kill, match, round_, w
+
+
+def test_one_blinded_teammate_is_a_mistake_only_when_it_cost_something():
+    # Owner's reviews, 30 Nov 2026 (Ancient r3 and r18): one teammate blinded, nobody hit, not a mistake
+    rd = round_(blinds=[blind(13.1, "t1", "t2", 2.0)], kills=[kill(16.4, "ct1", "t2")])
+    f = team_flash.detect(match(rd), 2, "t1")[0]
+    assert f.kind == "context" and f.evidence["damageWhileBlind"] == 0
+    rd.hurts = [hurt(14.0, "ct1", "t2", 60), hurt(16.4, "ct1", "t2", 40), hurt(14.0, "t3", "t2", 5)]
+    f = team_flash.detect(match(rd), 2, "t1")[0]
+    assert f.kind == "mistake" and f.evidence["damageWhileBlind"] == 60  # enemy damage before the blind wore off
 
 
 def test_flash_blinding_teammates():
@@ -10,7 +20,7 @@ def test_flash_blinding_teammates():
     out = team_flash.detect(match(rd), 2, "t1")
     assert len(out) == 1
     f = out[0]
-    assert f.evidence["teammatesBlinded"] == 2
+    assert f.evidence["teammatesBlinded"] == 2 and f.kind == "mistake"
     assert f.evidence["enemiesBlinded"] == 0  # 0.5 s is below the threshold
     assert f.zone == "Top mid"
     assert f.other_ids == ["t2", "t3"]

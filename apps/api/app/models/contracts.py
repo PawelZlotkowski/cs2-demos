@@ -484,6 +484,8 @@ class Finding(CamelModel):
     evidence: dict[str, Union[int, float, str]] = Field(default_factory=dict)
     summary: str  # templated English sentence, the no-LLM fallback
     template: str  # key in coach/templates/findings.<lang>.json (pl/nl fallback)
+    # Round clock start/end of a play that lasts (trade, multi-kill, clutch); None means the instant t
+    span: tuple[float, float] | None = None
 
 
 class RoundStats(CamelModel):

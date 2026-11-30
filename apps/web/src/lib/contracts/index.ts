@@ -212,6 +212,7 @@ export interface Finding {
   evidence: Record<string, number | string>;
   summary: string; // templated English fallback
   template: string;
+  span?: [number, number] | null; // round clock start/end of a play that lasts; null = the instant t
 }
 
 export interface RoundStats {

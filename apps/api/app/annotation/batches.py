@@ -11,7 +11,9 @@ from pydantic import Field, model_validator
 
 from app.annotation.media import Media, ClipRequest
 from app.annotation.examples import ExampleQuery, coach_examples
+from app.analysis.policy import LOCAL_V1_DETECTORS
 from app.annotation.grouping import GROUPING_VERSION, group_moments, review_key
+from app.annotation.queue import kind_of, pick
 from app.annotation.store import Conflict, encode, now
 from app.models.annotation import StrictModel
 
@@ -36,6 +38,12 @@ class SignalReview(StrictModel):
     verdict: Literal['correct', 'wrong', 'unsure']
 
 
+# What a clip was about. With the assessment it reads "good position" or "bad position";
+# "outaimed" means nothing to learn. Taken from the words both reviewers kept writing in notes.
+Reason = Literal['crosshair_placement', 'peek', 'corner_check', 'position', 'utility', 'timing',
+                 'teamwork', 'awareness', 'aim', 'outaimed']
+
+
 class ClipLabel(StrictModel):
     previousRevision: int | None = None
     status: Literal['draft', 'complete'] = 'draft'
@@ -48,14 +56,16 @@ class ClipLabel(StrictModel):
     signalReviews: list[SignalReview] = Field(default_factory=list, max_length=200)
     footageStatus: Literal['verified', 'wrong_player', 'wrong_timing', 'missing_context', 'unplayable'] | None = None
     selectionVerdict: Literal['useful', 'not_useful', 'unsure'] | None = None
+    reasons: list[Reason] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode='after')
     def review_integrity(self):
         ids = [v.findingId for v in self.signalReviews]
         if len(ids) != len(set(ids)):
             raise ValueError('Rate each detection only once.')
+        self.reasons = sorted(set(self.reasons))
         if self.footageStatus and self.footageStatus != 'verified':
-            if (self.verdict not in (None, 'unsure') or self.assessment not in (None, 'uncertain')
+            if (self.reasons or self.verdict not in (None, 'unsure') or self.assessment not in (None, 'uncertain')
                     or self.selectionVerdict not in (None, 'unsure')
                     or any(v.verdict != 'unsure' for v in self.signalReviews)):
                 raise ValueError('Unusable footage cannot establish a detection or decision. Use unsure and explain the footage problem.')
@@ -83,7 +93,8 @@ class Batches:
         if not self.is_current(batch['demo'], batch['player'], batch['snapshot']):
             raise Conflict('These clips use an older analysis. Choose Prepare player to refresh the rules first. Earlier labels remain in history.')
 
-    def create(self, demo, player, value):
+    def create(self, demo, player, value, only=None):
+        """``only`` ({finding id: why}) makes a label-queue batch: just the clips holding one of those findings."""
         snapshot = self.store.snapshot(demo, player)
         if not snapshot:
             raise Conflict('Prepare this player before recording detected moments.')
@@ -92,12 +103,23 @@ class Batches:
         # creates a new batch and pauses unstarted work from its predecessor.
         identity = hashlib.sha256(encode([demo, player, snapshot['id'], float(value.before), float(value.after), GROUPING_VERSION]).encode()).hexdigest()[:32]
         moments = []
-        for finding in sorted(snapshot['findings'], key=lambda f: (f['round'], f['t'], f['id'])):
-            metadata = self.media.prepare(demo, player, finding['round'],
-                                          ClipRequest(anchor=finding['t'], before=value.before, after=value.after))
+        # A snapshot holds every detector and the label candidates. The everyday batch
+        # records the delivery detectors; a queue batch groups everything, then keeps its picks.
+        findings = [f for f in snapshot['findings'] if only is not None or f['detector'] in LOCAL_V1_DETECTORS]
+        for finding in sorted(findings, key=lambda f: (f['round'], f['t'], f['id'])):
+            # A lasting play (trade, multi-kill, clutch) widens its context to show every kill.
+            first, last = finding.get('span') or (finding['t'], finding['t'])
+            metadata = self.media.prepare(demo, player, finding['round'], ClipRequest(
+                anchor=finding['t'], before=min(60, value.before + finding['t'] - first),
+                after=min(60, value.after + last - finding['t'])))
             metadata.update(batchId=identity, snapshotId=snapshot['id'], finding=finding)
             moments.append(metadata)
         grouped = group_moments(moments)
+        if only is not None:
+            grouped = [g for g in grouped if any(f['id'] in only for f in g['findings'])]
+            for group in grouped:
+                group['queue'] = [only[f['id']] for f in group['findings'] if f['id'] in only]
+            identity = hashlib.sha256(encode([identity, 'queue', sorted(review_key(g) for g in grouped)]).encode()).hexdigest()[:32]
         # A grouping upgrade need not throw away ready clips when it yields
         # exactly the same windows and evidence for the same immutable snapshot.
         with self.store.connect() as con:
@@ -109,6 +131,7 @@ class Batches:
                     return sorted((v['finding']['round'], v['startTick'], v['endTick'], review_key(v)) for v in values)
                 old = [json.loads(r['metadata']) for r in self.rows(selected['id'], con)]
                 if (config.get('before') == value.before and config.get('after') == value.after
+                        and config.get('queue', False) == (only is not None)
                         and shape(old) == shape(grouped)):
                     identity = selected['id']
         records = []
@@ -124,11 +147,37 @@ class Batches:
             if not con.execute('SELECT 1 FROM clip_batches WHERE id=?', (identity,)).fetchone():
                 con.execute('UPDATE clip_batches SET paused=1 WHERE demo=? AND player=?', (demo, player))
                 con.execute('INSERT INTO clip_batches VALUES(?,?,?,?,?,0)',
-                            (identity, demo, player, snapshot['id'], encode({**value.model_dump(), 'groupingVersion': GROUPING_VERSION, 'createdAt': now()})))
+                            (identity, demo, player, snapshot['id'], encode({**value.model_dump(), 'groupingVersion': GROUPING_VERSION, 'createdAt': now(), 'queue': only is not None})))
                 con.executemany('INSERT INTO footage VALUES(?,?,?,?,?,?,NULL,NULL)', records)
             con.execute('INSERT INTO clip_selection VALUES(?,?,?) ON CONFLICT(demo,player) DO UPDATE SET batch=excluded.batch',
                         (demo, player, identity))
         return self.summary(identity)
+
+    def label_queue(self, value=None):
+        """The label queue across every prepared player; given a context window it also records it.
+
+        Recording replaces each of those players' selected batch, like any new batch does.
+        """
+        from app.annotation.worker import version_info
+        version = version_info()
+        with self.store.connect() as con:
+            rows = con.execute('SELECT demo, player, payload FROM snapshots').fetchall()
+        snapshots, stale = {}, 0
+        for row in rows:
+            snapshot = json.loads(row['payload'])
+            if self.store.snapshot_is_current(row['demo'], row['player'], snapshot, version):
+                snapshots[(row['demo'], row['player'])] = snapshot['findings']
+            else:
+                stale += 1  # older rules: Prepare player first
+        picks = pick(snapshots)
+        items = sorted(({'demo': demo, 'player': player, 'round': f['round'], 't': f['t'], 'why': only[f['id']]}
+                        for (demo, player), only in picks.items() for f in snapshots[(demo, player)] if f['id'] in only),
+                       key=lambda i: (i['why'], i['demo'], i['round'], i['t']))
+        made = [self.create(demo, player, value, only)['id'] for (demo, player), only in sorted(picks.items())] if value else []
+        with self.store.connect() as con:  # a queue batch that an everyday batch paused resumes when asked for again
+            con.executemany('UPDATE clip_batches SET paused=0 WHERE id=?', [(identity,) for identity in made])
+        return {'picks': len(items), 'players': len(picks), 'stale': stale, 'batches': made, 'items': items,
+                'types': len({kind_of(f) for (demo, player), only in picks.items() for f in snapshots[(demo, player)] if f['id'] in only})}
 
     def rows(self, identity, con):
         return con.execute("SELECT * FROM footage WHERE json_extract(metadata,'$.batchId')=? ORDER BY round, json_extract(metadata,'$.anchor'), rowid", (identity,)).fetchall()
@@ -212,7 +261,7 @@ class Batches:
             if value.previousRevision != (old['revision'] if old else None):
                 fields = value.model_dump(exclude={'previousRevision', 'confirmFootage'})
                 if (value.confirmFootage or value.inputMode == 'note') and old and old['footage']['id'] == clip_id and all(
-                    old.get(k, {'inputMode': 'structured', 'signalReviews': []}.get(k)) == v for k, v in fields.items()
+                    old.get(k, {'inputMode': 'structured', 'signalReviews': [], 'reasons': []}.get(k)) == v for k, v in fields.items()
                 ):
                     return old
                 raise Conflict('This clip label changed in another tab. Reload its saved label before editing.')
@@ -269,6 +318,14 @@ def install_batches(app, store):
             if checked[key]:
                 return {k: row[k] for k in ('demo', 'player', 'clip')}
         return None
+
+    @app.get('/api/label-queue')
+    def label_queue():
+        return batches.label_queue()
+
+    @app.post('/api/label-queue', status_code=202)
+    def record_label_queue(value: BatchRequest):
+        return batches.label_queue(value)
 
     @app.post(prefix, status_code=202)
     def create(demo: str, player: str, value: BatchRequest):

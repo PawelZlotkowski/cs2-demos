@@ -139,7 +139,7 @@ Intervals are Wilson 95 %. The per-detector counts are too small for intervals t
 
 "Code decides what happened; the model decides what matters and explains it. The model never sees raw coordinates: it reaches findings only through tools on our own MCP server, and a checker reads every answer before the player does. Today we show it working end to end, our first measurements, and where our checker is still blind."
 
-### 6.2 What to show (about 8 minutes; the full script is in the [run sheet](WEDNESDAY-RUN-SHEET-2026-11-25.md#5-the-15-minutes))
+### 6.2 What to show (about 8 minutes; the full script is in the [run sheet](WEDNESDAY-RUN-SHEET-2026-11-25.md#5-the-10-minutes-5-to-present-5-for-questions); the real format is 5 minutes plus 5 for questions)
 
 1. The paused setup screen: roster first, then player, focus and language.
 2. The saved review: finding → radar seek → player-view clip → explanation citing `[F..]`.

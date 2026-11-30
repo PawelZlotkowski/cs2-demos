@@ -26,5 +26,7 @@
  "untraded_death.player_died": "{teammateName} stierf op {teammateDistanceM} m afstand; je stierf {observedWindowS} s later zonder trade. Dit bewijst geen gemiste kans.",
  "untraded_death.window_incomplete": "{teammateName} stierf op {teammateDistanceM} m afstand; de ronde duurde nog {observedWindowS} s. Er is geen persoonlijke trade geregistreerd.",
  "untraded_death.killer_unavailable": "{teammateName} stierf op {teammateDistanceM} m afstand; de tegenstander stierf na {observedWindowS} s door een andere oorzaak.",
- "shot_while_moving.review": "Je vuurde {movingShots} van {shots} schoten met de {weapon} boven de beoordelingsdrempel van {accurateSpeedUps} u/s tijdens een gevecht in {zone}. Beweging alleen bewijst geen fout."
+ "shot_while_moving.review": "Je vuurde {movingShots} van {shots} schoten met de {weapon} boven de beoordelingsdrempel van {accurateSpeedUps} u/s tijdens een gevecht in {zone}. Beweging alleen bewijst geen fout.",
+ "candidate.unflagged_death": "Gedood door {killerName} op {zone}; het vizier stond 1 s eerder {aimOffset1sDeg}° van de killer en 0,5 s eerder {aimOffset05sDeg}°, snelheid {speedUps} u/s. Geen detector markeert deze dood.",
+ "candidate.revenge_kill": "Doodde {victimName} {tradeTimeS} s nadat die {tradedName} had gedood, {teammateDistanceM} m van die dood. Buiten de trade-regel."
 }

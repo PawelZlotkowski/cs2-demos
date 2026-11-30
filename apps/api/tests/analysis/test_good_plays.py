@@ -12,6 +12,8 @@ def test_trade_kill_and_entry():
     plays = _plays(rd)
     assert plays["entry_kill"].evidence["victimName"] == "CT1"
     assert plays["trade_kill"].evidence["tradeTimeS"] == 2.0
+    assert plays["trade_kill"].span == (15.0, 17.0)  # teammate's death to the trade kill
+    assert plays["entry_kill"].span is None
     assert "multi_kill" not in plays
 
 
@@ -28,6 +30,8 @@ def test_multi_kill_and_clutch():
     assert plays["multi_kill"].evidence["kills"] == 3
     assert plays["clutch"].evidence == {"play": "clutch", "enemiesAlive": 5, "killsInClutch": 3}
     assert plays["clutch"].severity == 0.95
+    assert plays["multi_kill"].span == (30.0, 40.0)
+    assert plays["clutch"].span == (8.0, 40.0)  # from the last teammate's death to the last clutch kill
 
 
 def test_lost_clutch_is_not_good():

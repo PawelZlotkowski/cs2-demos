@@ -17,6 +17,20 @@ def test_recording_never_rounds_up_past_round_end():
     assert start >= 0 and end == 10.04
 
 
+def test_recording_shows_the_post_round_tail_but_the_final_round_has_none(monkeypatch):
+    from app.core.config import settings
+    from app.processing.time_utils import post_round_tail
+
+    monkeypatch.setattr(settings, 'csdm_moment_pad_after', 3.0)
+    assert moment_window(moment(4.0, 9.0), 10.0, tail=3.0)[1] == 12.0
+    assert moment_window(moment(4.0, 10.0), 10.0, tail=3.0)[1] == 13.0
+    with pytest.raises(ValueError):  # a moment must still start inside the round
+        moment_window(moment(11.0, 12.0), 10.0, tail=3.0)
+    assert post_round_tail(1000, 1000 + 20 * 64, 64) == 3.0
+    assert post_round_tail(1000, 1064, 64) == 1.0  # never past the next round's start
+    assert post_round_tail(1000, None, 64) == 0.0  # final round: the demo may end at the round end
+
+
 @pytest.mark.parametrize('t0,t1,duration', [(20, 21, 10), (2, 1, 10), (0, float('nan'), 10), (0, 1, 0)])
 def test_invalid_recording_window_is_rejected(t0, t1, duration):
     with pytest.raises(ValueError):

@@ -87,6 +87,19 @@ def test_fact_without_citation_fails():
     assert not r.ok and any("without a citation" in e for e in r.errors)
 
 
+def test_naming_the_asked_round_needs_no_citation():
+    # 24 Nov live Ask: an honest "I can only see round 5" was rejected twice and the template shown
+    ctx = VerifyContext.build([F12, F13], round_durations={7: 95.0}, extra_numbers={7.0})
+    ok = verify_text(
+        "I cannot tell if this happens in other rounds because I can only see round 7. "
+        "You died in Palace with 2 teammates alive [F12].", ctx, "en")
+    assert ok.ok, ok.errors
+    # Another round, or a measured number next to the round, is still a fact that must cite
+    for text in ("You also died alone in round 9.", "In round 7 your nearest teammate was 24.6 m away."):
+        r = verify_text(text, ctx, "en", require_citation=False)
+        assert any("without a citation" in e for e in r.errors), text
+
+
 def test_knowledge_ids_must_come_from_a_tool():
     assert not check("Palace is a common spot to be isolated [F12][K7].").ok
 
@@ -195,6 +208,17 @@ def test_valid_picks():
     assert r.ok, r.errors
     assert [m.id for m in r.moments] == ["m1", "m2", "m3", "m4", "m5"]
     assert all(m.source == "agent" for m in r.moments)
+
+
+def test_agent_window_is_widened_to_show_a_lasting_play_in_full():
+    clutch = finding("F9", round=7, t=20.0, kind="good", detector="good_plays", template="good_plays.clutch",
+                     span=(20.0, 41.0))
+    picks = [pick("F1"), pick("F3"), pick("F4", "good"), pick("F5", "good"), pick("F6", findingIds=["F6", "F7"]),
+             {"round": 7, "t0": 15.0, "t1": 23.0, "findingIds": ["F9"], "kind": "good", "pickedBecause": "[F9] clutch"}]
+    r = verify_moments(picks, FINDINGS + [clutch])
+    assert r.ok, r.errors
+    m = next(m for m in r.moments if m.finding_ids == ["F9"])
+    assert (m.t0, m.t1) == (15.0, 44.0)  # the model saw only t=20; the clutch kills run to 41 s
 
 
 def test_picks_need_count_and_mix():

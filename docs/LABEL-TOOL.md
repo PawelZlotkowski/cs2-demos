@@ -65,6 +65,15 @@ Recording progress shows ready, recording, queued and failed counts. Repeating t
 
 These are **candidate-first** labels, exported separately using the clip-label export buttons. They do not claim an independent full-round review, and they cannot measure missed events by themselves. Opening the detected queue marks its rounds as candidate-exposed for that handle; subsequent round reviews preserve that fact. Existing independent passes remain intact. A completed clip label has confirmed footage and either a written note or both structured judgements. Empty ratings mean unrated. Training export also applies the match split and permission gates. A new draft supersedes a completed label until completed again.
 
+### Label queue and reason tags (30 November 2026)
+
+Labelling every finding of every match mostly repeats what is already known. The **Label queue** panel (under Detected clips) picks a few clips per finding type across every prepared player: the two ends and the middle of the number each detector is judged on, and the cases sitting on a limit. **Record label queue** records only the clips holding those moments, one batch per player, and **Open a ready clip** then walks through them across matches. Each queued clip says why it was picked.
+
+- **Prepare player** now runs all ten detectors plus two kinds of candidate that no detector reports: `candidate.unflagged_death` (a death with no mistake finding, with the crosshair offset to the killer and the player's speed before it) and `candidate.revenge_kill` (a kill on a teammate's killer that was too slow or too far for a trade kill). Candidates never reach Studio or the coach.
+- **Record all detected moments** is unchanged: it records the six delivery detectors only.
+- The queue is recomputed from the current snapshots, so preparing another player can change it. Players on older rules are left out until prepared again. Recording the queue replaces those players' selected batch, like any new batch.
+- **What was it about?** on each clip is a fixed set of tick-boxes (crosshair placement, peek, checking corners, position, utility, timing, teamwork, awareness, aim, simply out-aimed). They are saved as `reasons` in the clip label and its exports; read them with the decision rating ("good" plus "position", "mistake" plus "peek"). They are optional and do not replace the note.
+
 The queue, videos and labels survive container restarts. The running host recorder reconnects when Docker comes back. Active sessions renew their leases every 15 seconds. If the recorder crashes, the lease expires 30 minutes after its last successful renewal, making unfinished clips retryable. Keep the recorder running while you want automatic capture; the browser alone cannot start Steam/CS2.
 
 ### Use saved notes in Qwen

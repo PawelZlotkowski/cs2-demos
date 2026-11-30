@@ -1,7 +1,7 @@
 import pytest
 
 from app.analysis.detectors import unused_utility
-from tests.analysis.builders import bomb, kill, match, round_, w, window
+from tests.analysis.builders import bomb, grenade, kill, match, round_, w, window
 
 FLASH = {"t1": {"inventory": ["AK-47", "Flashbang"]}}
 
@@ -60,3 +60,17 @@ def test_no_grenades_no_finding():
 def test_missing_window_is_skipped():
     rd = round_(kills=[kill(40.0, "ct1", "t1")])
     assert unused_utility.detect(match(rd), 2, "t1") == []
+
+
+# Aleksander's Anubis notes (24 Nov 2026): players using their utility are not hoarding it.
+@pytest.mark.parametrize("thrown,inventory,flagged", [
+    ([32.0], ["AK-47", "Flashbang", "Smoke Grenade"], False),  # own grenade 8 s before death: used in this fight
+    ([5.0], ["AK-47", "Flashbang"], False),  # used the rest earlier, one grenade left
+    ([5.0], ["AK-47", "Flashbang", "Smoke Grenade"], True),  # used one long ago, still holding two
+    ([], ["AK-47", "Flashbang"], True),  # never used any
+])
+def test_player_using_utility_is_not_flagged(thrown, inventory, flagged):
+    death = kill(40.0, "ct1", "t1")
+    rd = round_(kills=[death], kill_windows=[window(death, {"t1": {"inventory": inventory}})],
+                grenades=[grenade(t, "smoke", "t1", None) for t in thrown] + [grenade(39.0, "flash", "t2", None)])
+    assert len(unused_utility.detect(match(rd), 2, "t1")) == int(flagged)

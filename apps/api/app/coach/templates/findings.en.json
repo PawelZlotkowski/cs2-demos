@@ -26,5 +26,7 @@
  "untraded_death.player_died": "{teammateName} died {teammateDistanceM} m away; you died {observedWindowS} s later without a trade. This does not establish a missed opportunity.",
  "untraded_death.window_incomplete": "{teammateName} died {teammateDistanceM} m away; only {observedWindowS} s remained in the round. No personal trade was recorded.",
  "untraded_death.killer_unavailable": "{teammateName} died {teammateDistanceM} m away; the killer died by another cause after {observedWindowS} s.",
- "shot_while_moving.review": "Fired {movingShots} of {shots} rifle shots above the {accurateSpeedUps} u/s review threshold with the {weapon} during combat in {zone}. Movement alone does not establish a mistake."
+ "shot_while_moving.review": "Fired {movingShots} of {shots} rifle shots above the {accurateSpeedUps} u/s review threshold with the {weapon} during combat in {zone}. Movement alone does not establish a mistake.",
+ "candidate.unflagged_death": "Died to {killerName} in {zone}; the crosshair was {aimOffset1sDeg}° from the killer 1 s before and {aimOffset05sDeg}° 0.5 s before, moving at {speedUps} u/s. No detector flags this death.",
+ "candidate.revenge_kill": "Killed {victimName} {tradeTimeS} s after they killed {tradedName}, {teammateDistanceM} m from that death. Outside the trade-kill rule."
 }

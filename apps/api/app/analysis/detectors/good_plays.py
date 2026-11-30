@@ -1,8 +1,9 @@
 """D10 Good plays.
 
 One finding per play, ``evidence["play"]`` names it:
-- ``trade_kill``: killed an enemy within 5 s of that enemy killing a teammate
-  within 5 m of the selected player. Fresh positions required. Severity 0.45.
+- ``trade_kill``: killed an enemy within 3 s of that enemy killing a teammate
+  who died within 15 m of the player (``trades.successful_trades``; later or
+  farther is a kill, not a trade). Fresh positions required. Severity 0.45.
 - ``entry_kill``: first kill of the round, on the T side. Severity 0.5.
 - ``multi_kill``: 3+ kills in the round. Severity 0.5 + 0.1 per kill over 3.
 - ``clutch``: last player alive on the team against 1+ enemies and the round
@@ -14,6 +15,8 @@ One finding per play, ``evidence["play"]`` names it:
   round. Severity 0.3 + damage / 250, capped at 0.7.
 
 Severity here means how much the play is worth showing, not a mistake cost.
+Trades, multi-kills and clutches with kills carry a ``span`` (first to last
+event) so a clip shows the whole play, not only the instant at ``t``.
 """
 
 from __future__ import annotations
@@ -44,7 +47,8 @@ def detect(match: MatchData, round_no: int, player_id: str) -> list[FindingDraft
         k for k in kills if k.attacker == player_id and k.victim != player_id and not is_team_kill(rd, player_id, k.victim)
     ]
 
-    def add(play: str, k_t: float, tick: int, severity: float, evidence: dict, others: list[str], pos) -> None:
+    def add(play: str, k_t: float, tick: int, severity: float, evidence: dict, others: list[str], pos,
+            span: tuple[float, float] | None = None) -> None:
         out.append(
             FindingDraft(
                 detector="good_plays",
@@ -58,6 +62,7 @@ def detect(match: MatchData, round_no: int, player_id: str) -> list[FindingDraft
                 evidence={"play": play, **evidence},
                 other_ids=[o for o in others if o],
                 zone=zone_of(match, pos or rd.position_at(player_id, k_t)),
+                span=span,
             )
         )
 
@@ -74,6 +79,7 @@ def detect(match: MatchData, round_no: int, player_id: str) -> list[FindingDraft
                  "tradeOutcome": "traded"},
                 [k.victim, traded.victim],
                 k.attacker_pos,
+                (traded.t, k.t),
             )
 
     fk = first_kill(rd)
@@ -90,6 +96,7 @@ def detect(match: MatchData, round_no: int, player_id: str) -> list[FindingDraft
             {"kills": len(my_kills), "spanS": round(last.t - my_kills[0].t, 1)},
             [k.victim for k in my_kills],
             last.attacker_pos,
+            (my_kills[0].t, last.t),
         )
 
     # Clutch: the moment the last teammate died with the player still alive.
@@ -113,6 +120,7 @@ def detect(match: MatchData, round_no: int, player_id: str) -> list[FindingDraft
                         {"enemiesAlive": len(enemies_alive), "killsInClutch": len(later)},
                         enemies_alive,
                         None,
+                        (k.t, later[-1].t) if later else None,
                     )
                 break
 

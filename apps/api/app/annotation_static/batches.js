@@ -1,6 +1,16 @@
 'use strict';
 const clipFlow={summary:null,items:[],queue:[],recorder:null,active:null,dirty:false,revision:null,timer:null,saving:Promise.resolve(),nav:0,conflict:false,verifying:null,advancing:false,signalRatings:{}};
 function batchKey(){return [state.demo,state.player,state.labeller].join('/');}
+function reasonBoxes(){return [...$('clipReasons').querySelectorAll('input')];}
+async function refreshQueue(){
+  const q=await api('/api/label-queue'),many=n=>n===1?'':'s';
+  $('recordQueue').disabled=!q.picks;
+  $('queueState').textContent=(q.picks?`${q.picks} moment${many(q.picks)} picked across ${q.types} finding type${many(q.types)}, from ${q.players} prepared player${many(q.players)}.`:'Prepare at least one player to build the queue.')
+    +(q.stale?` ${q.stale} prepared player${q.stale===1?' uses':'s use'} older rules and ${q.stale===1?'is':'are'} left out until prepared again.`:'');
+  const short=id=>{const d=state.demos.find(d=>d.id===id);return d?`${d.map.replace('de_','')} ${d.filename.slice(0,10)}`:id.slice(0,13);};
+  $('queueItems').replaceChildren(...q.items.map(i=>el('p',`${short(i.demo)} · R${i.round} · ${i.t.toFixed(1)} s · ${i.why}`)));
+  return q;
+}
 function batchPath(){return `/api/demos/${state.demo}/players/${state.player}/clip-batch`;}
 function clipQuery(){return `?labeller=${encodeURIComponent(state.labeller)}`;}
 function renderCoachEligibility(demo){
@@ -123,12 +133,15 @@ function renderActiveClip(loadFields){
   const player=state.demos.find(d=>d.id===state.demo)?.players?.find(p=>p.id===state.player)?.name||state.player;
   $('clipVerifyHelp').textContent=`${player} · decision ${(c.anchor-c.start).toFixed(1)} s into the clip`;
   $('watchLabelClip').disabled=c.state!=='ready';
+  $('clipQueueReason').hidden=!c.queue;$('clipQueueReason').textContent=c.queue?`In the label queue · ${c.queue.join(' · ')}`:'';
+  for(const box of reasonBoxes())box.disabled=c.state!=='ready';
   for(const id of ['clipVerdict','clipAssessment','clipNotes','clipLanguage','clipQuality','clipSelectionVerdict','saveClipNext','saveClipDraft'])$(id).disabled=c.state!=='ready';
   $('previousClip').disabled=index<=0;$('nextClip').disabled=index>=clipFlow.items.length-1;
   if(loadFields){
     clipFlow.signalRatings=Object.fromEntries((c.label?.signalReviews||[]).map(r=>[r.findingId,r.verdict]));
     $('clipQuality').value=c.label?.footageStatus||'';
     $('clipSelectionVerdict').value=c.label?.selectionVerdict||'';
+    for(const box of reasonBoxes())box.checked=(c.label?.reasons||[]).includes(box.value);
     $('clipSignalReviews').replaceChildren();
     if(findings.length>1)for(const f of findings){
       const row=el('label',`${(f.t-c.start).toFixed(1)} s · ${f.summary||f.detector}`);
@@ -152,6 +165,7 @@ function clipPayload(status){
     inputMode:!issue&&$('clipAssessment').value&&(findings.length===1?$('clipVerdict').value:signalReviews.length===findings.length)?'structured':'note',
     confirmFootage:status==='complete'&&$('clipQuality').value==='verified',footageStatus:$('clipQuality').value||null,
     selectionVerdict:issue?'unsure':$('clipSelectionVerdict').value||null,
+    reasons:issue?[]:reasonBoxes().filter(b=>b.checked).map(b=>b.value).sort(),
     signalReviews:issue?[]:signalReviews,verdict:!issue&&findings.length===1?$('clipVerdict').value||null:null,
     assessment:issue?'uncertain':$('clipAssessment').value||null,notes:$('clipNotes').value,language:$('clipLanguage').value};}
 function markClipDirty(){clipFlow.dirty=true;$('clipError').hidden=true;renderClipRequirements();$('clipSaveState').textContent='Unsaved clip label';clearTimeout(clipFlow.timer);clipFlow.timer=setTimeout(()=>saveClipLabel('draft').catch(e=>message(e.message)),900);}
@@ -254,6 +268,14 @@ $('openReadyClip').onclick=guard(async()=>{
 $('pauseBatch').onclick=guard(async()=>{if(!clipFlow.summary)return;await api(`/api/clip-batches/${clipFlow.summary.id}`,{method:'PUT',body:JSON.stringify({paused:!clipFlow.summary.paused})});await refreshBatch();});
 $('retryBatch').onclick=guard(async()=>{await api(`/api/clip-batches/${clipFlow.summary.id}/retry-failed`,{method:'POST'});await refreshBatch();});
 for(const id of ['clipVerdict','clipAssessment','clipNotes','clipLanguage','clipQuality','clipSelectionVerdict'])$(id).oninput=markClipDirty;
+for(const box of reasonBoxes())box.oninput=markClipDirty;
+$('labelQueue').ontoggle=guard(async()=>{if($('labelQueue').open)await refreshQueue();});
+$('recordQueue').onclick=guard(async()=>{
+  await leave();
+  const q=await api('/api/label-queue',{method:'POST',body:JSON.stringify({before:Number($('batchBefore').value),after:Number($('batchAfter').value)})});
+  closeClipReview();await refreshQueue();if(state.demo&&state.player&&state.labeller)await refreshBatch();
+  message(`Label queue: ${q.picks} moments queued for recording in ${q.batches.length} batch${q.batches.length===1?'':'es'}. Use “Open a ready clip” to label them as they finish.`);
+});
 $('saveClipDraft').onclick=clipGuard(()=>saveClipLabel('draft',true));$('saveClipNext').onclick=clipGuard(nextReadyClip);
 $('watchLabelClip').onclick=clipGuard(async()=>{const c=clipFlow.active;if(c?.state==='ready'){selectClip(c.id);seekReplay(c.start);await playReplay();}});
 $('showClipSetup').onclick=()=>{const open=document.body.classList.toggle('clip-setup-open');$('showClipSetup').textContent=open?'Hide setup':'Change demo / player';};

@@ -6,6 +6,8 @@ Everything written about Round Reviewer, grouped by what you are trying to do.
 
 ## Start here
 
+**24 November 2026, for the 25 November defence (5 minutes plus 5 for questions):** [interim brief](planning/INTERIM-BRIEF-2026-11-25.md) (proposal vs app, numbers, limits, plan), [course map](planning/GENAI-COURSE-MAP-2026-11-25.md) (each Generative AI course topic: theory, how we use it, questions), [technologies explained](planning/TECH-EXPLAINED-2026-11-25.md) (one answer per row of the "seven of eight topics" slide, ready for Notion) and the updated [run sheet](planning/WEDNESDAY-RUN-SHEET-2026-11-25.md).
+
 **22 November 2026:** [project audit](PROJECT-AUDIT-2026-11-22.md) (proposal vs reality, software and AI audit, continue-or-restart), [Wednesday run sheet](planning/WEDNESDAY-RUN-SHEET-2026-11-25.md) for the 25 November presentation, and [improvement plan](planning/IMPROVEMENT-PLAN-2026-11-22.md) with dated tasks to 6 December.
 
 **Local labelling, 27 October:** [How to label rounds](planning/ROUND-LABELLING-GUIDE.md) and [the Python annotation tool plan](planning/LOCAL-LABELLING-TOOL-PLAN.md) cover the rubric, independent review, local import/resume and evaluation exports.
@@ -46,6 +48,8 @@ The numbered package the project started from. [00-README](handoff/00-README.md)
 - [AI-COACH-PLAN](coach/AI-COACH-PLAN.md): architecture, detectors, agent, RAG, evaluation
 - [Detection quality research](coach/DETECTION-QUALITY-RESEARCH-2026-11-20.md): nearby trades, contextual movement signals, repeated clips, source/dataset inventory and RAG/label requirements
 - [Detection quality clip audit](coach/DETECTION-QUALITY-CLIP-AUDIT-2026-11-20.md): Ancient/Anubis recalculation, recorded trade checks, grouped clips and retained annotation history
+- [Notes to coach plan](coach/NOTES-TO-COACH-PLAN-2026-11-24.md): what Aleksander's 137 clip notes show, joining them to current analysis by tick, clip windows, round context and selection
+- [Label queue](coach/LABEL-QUEUE-2026-11-30.md): 56 clips to label across all 22 finding types, picked at each detector's extremes and thresholds, including deaths no detector flags
 - [Showcase readiness audit](coach/SHOWCASE-READINESS-AUDIT-2026-11-20.md): corpus checks, 85 ready clips, recording recovery, stale-answer/annotation safeguards and remaining rehearsal gates
 - [TASKS](coach/TASKS.md): task board
 - [PROPOSAL](coach/PROPOSAL.md): school project proposal

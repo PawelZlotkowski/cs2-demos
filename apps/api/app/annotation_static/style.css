@@ -45,3 +45,5 @@ textarea, select, input:not([type=checkbox]):not([type=range]) { border-radius: 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+#clipReasons{display:flex;flex-wrap:wrap;gap:.3rem 1rem;border:1px solid #d8dde2;border-radius:.65rem;margin:.6rem 0}#clipReasons legend{font-size:.85rem;color:#53616c}
+#queueItems{display:grid;gap:.1rem;max-height:300px;overflow:auto;font-size:.85rem}#queueItems p{margin:0;overflow-wrap:anywhere}

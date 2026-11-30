@@ -36,6 +36,12 @@ LEAD_S = 5.0  # seconds shown before the first finding
 TAIL_S = 3.0  # seconds shown after the last finding
 
 
+def play_window(findings: list[Finding]) -> tuple[float, float]:
+    """Lead before the first finding, tail after the last; a finding's span counts in full."""
+    return (max(0.0, min(f.span[0] if f.span else f.t for f in findings) - LEAD_S),
+            max(f.span[1] if f.span else f.t for f in findings) + TAIL_S)
+
+
 @dataclass
 class _Candidate:
     round: int
@@ -54,8 +60,7 @@ class _Candidate:
 
     @property
     def window(self) -> tuple[float, float]:
-        return (max(0.0, min(f.t for f in self.findings) - LEAD_S),
-                max(f.t for f in self.findings) + TAIL_S)
+        return play_window(self.findings)
 
 
 def _candidates(findings: list[Finding]) -> list[_Candidate]:
@@ -124,8 +129,7 @@ def rank_moments(findings: list[Finding], target: int = TARGET) -> list[Selected
     picked.sort(key=lambda c: (c.round, c.t_mid))
     moments: list[SelectedMoment] = []
     for i, c in enumerate(picked, start=1):
-        t0 = max(0.0, min(f.t for f in c.findings) - LEAD_S)
-        t1 = max(f.t for f in c.findings) + TAIL_S
+        t0, t1 = c.window
         ids = [c.lead.id] + [f.id for f in c.findings if f.id != c.lead.id]
         moments.append(
             SelectedMoment(

@@ -19,18 +19,25 @@ class ExampleQuery(StrictModel):
     terms: str = Field(default='', max_length=500)
 
 
+def manifest_split(demo_id: str, provenance: dict, splits: dict[str, str] | None) -> str | None:
+    """The frozen corpus manifest decides the split; a labeller's own record can lag behind it."""
+    return (splits or {}).get(demo_id, provenance.get('split'))
+
+
 def coach_examples(store, query: ExampleQuery):
+    from app.services.labels import manifest_splits
+
+    splits = manifest_splits()
     # Apply the permission and completion checks to the latest revision, including withdrawals.
     with store.connect() as con:
         rows = con.execute("""
             WITH latest AS (
                 SELECT MAX(id) AS id FROM clip_labels GROUP BY demo,player,snapshot,finding,labeller
             )
-            SELECT c.id, c.payload, d.metadata, d.provenance
+            SELECT c.id, c.payload, d.id AS demo_id, d.metadata, d.provenance
             FROM latest JOIN clip_labels c USING(id) JOIN demos d ON d.id=c.demo
             WHERE json_extract(c.payload,'$.status')='complete'
               AND json_extract(c.payload,'$.footage.alignmentConfirmed')=1
-              AND json_extract(d.provenance,'$.split')='train'
               AND json_extract(d.provenance,'$.trainingPermitted')=1
               AND d.id!=?
               AND NOT EXISTS (
@@ -44,13 +51,20 @@ def coach_examples(store, query: ExampleQuery):
                 WHERE json_extract(member.value,'$.detector') IN (SELECT value FROM json_each(?))
               )
         """, ('demo-' + query.demoHash, 'demo-' + query.demoHash, json.dumps(query.detectors))).fetchall()
-    return rank_examples(({'id': row['id'], 'label': json.loads(row['payload']),
-                           'metadata': json.loads(row['metadata']), 'provenance': json.loads(row['provenance'])}
-                          for row in rows), query)
+    examples = []
+    for row in rows:
+        provenance = json.loads(row['provenance'])
+        if manifest_split(row['demo_id'], provenance, splits) == 'train':
+            examples.append({'id': row['id'], 'label': json.loads(row['payload']),
+                             'metadata': json.loads(row['metadata']), 'provenance': provenance})
+    return rank_examples(examples, query)
 
 
 def file_examples(query: ExampleQuery, folders):
     """The same choice from exported note files (``<labeller>-notes.json``) when no labeller runs."""
+    from app.services.labels import manifest_splits
+
+    splits = manifest_splits()
     latest, demos, ranks = {}, {}, {}
     for folder in folders:
         for path in sorted(Path(folder).glob('*.json')):
@@ -88,7 +102,8 @@ def file_examples(query: ExampleQuery, folders):
         footage = label.get('footage') or {}
         members = footage.get('findings') or [label['finding']]
         if (label.get('status') == 'complete' and footage.get('alignmentConfirmed') is True
-                and provenance.get('split') == 'train' and provenance.get('trainingPermitted') is True
+                and manifest_split(label['matchId'], provenance, splits) == 'train'
+                and provenance.get('trainingPermitted') is True
                 and not (source and provenance.get('sourceMatchId') == source)
                 and any(f.get('detector') in query.detectors for f in members)):
             rows.append({'id': entry.get('revision') or 0, 'label': label,

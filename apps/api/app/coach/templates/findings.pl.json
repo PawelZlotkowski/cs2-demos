@@ -26,5 +26,7 @@
  "untraded_death.player_died": "{teammateName} zginął {teammateDistanceM} m od Ciebie; zginąłeś {observedWindowS} s później bez trade’a. To nie dowodzi zmarnowanej okazji.",
  "untraded_death.window_incomplete": "{teammateName} zginął {teammateDistanceM} m od Ciebie; do końca rundy zostało {observedWindowS} s. Nie odnotowano Twojego trade’a.",
  "untraded_death.killer_unavailable": "{teammateName} zginął {teammateDistanceM} m od Ciebie; zabójca zginął z innej przyczyny po {observedWindowS} s.",
- "shot_while_moving.review": "Oddałeś {movingShots} z {shots} strzałów z {weapon} powyżej progu analizy {accurateSpeedUps} u/s podczas walki w {zone}. Sam ruch nie dowodzi błędu."
+ "shot_while_moving.review": "Oddałeś {movingShots} z {shots} strzałów z {weapon} powyżej progu analizy {accurateSpeedUps} u/s podczas walki w {zone}. Sam ruch nie dowodzi błędu.",
+ "candidate.unflagged_death": "Śmierć od gracza {killerName} na {zone}; celownik był {aimOffset1sDeg}° od zabójcy 1 s wcześniej i {aimOffset05sDeg}° 0,5 s wcześniej, prędkość {speedUps} u/s. Żaden detektor nie oznacza tej śmierci.",
+ "candidate.revenge_kill": "Zabicie gracza {victimName} {tradeTimeS} s po tym, jak zabił gracza {tradedName}, {teammateDistanceM} m od miejsca tej śmierci. Poza regułą wymiany."
 }

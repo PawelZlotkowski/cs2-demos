@@ -22,6 +22,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from app.annotation.store import Conflict, encode, now
+from app.processing.time_utils import post_round_tail
 from app.models.annotation import StrictModel
 
 
@@ -176,9 +177,12 @@ class Media:
         replay = self.round(demo, player, rnd)
         if value.anchor > replay['durationSec']:
             raise ValueError('The decision is outside this round.')
+        after = next((r for r in self.store.snapshot(demo, player)['rounds'] if r['number'] == rnd + 1), None)
+        tail = post_round_tail(replay['endTick'], after and after['startTick'], replay['tickRate'])
         start = max(0., value.anchor - value.before)
-        end = min(replay['durationSec'], value.anchor + value.after)
-        ticks = [min(replay['endTick'], replay['startTick'] + round(t * replay['tickRate'])) for t in (start, end)]
+        end = min(replay['durationSec'] + tail, value.anchor + value.after)
+        last = replay['endTick'] + int(tail * replay['tickRate'])  # the recording, not the radar, may show post-round time
+        ticks = [min(last, replay['startTick'] + round(t * replay['tickRate'])) for t in (start, end)]
         if ticks[1] <= ticks[0]:
             raise ValueError('Choose a non-empty context window.')
         metadata = {'source': 'csdm', 'anchor': value.anchor, 'requestedBefore': value.before,

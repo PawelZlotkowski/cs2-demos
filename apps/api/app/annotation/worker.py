@@ -95,7 +95,8 @@ def parse(root: Path, payload: dict, work: Path):
     from app.processing.normalize import normalize_parsed
     from app.analysis.match_data import build_match_data
     from app.analysis.detectors import DETECTORS
-    from app.analysis.policy import LOCAL_V1_DETECTORS, policy_description
+    from app.analysis import candidates
+    from app.analysis.policy import policy_description
     from app.analysis.run import to_finding
 
     match_id, player = payload['demo'], payload['player']
@@ -138,8 +139,10 @@ def parse(root: Path, payload: dict, work: Path):
         meta = next(r for r in saved['rounds'] if r['number'] == rd.number)
         rounds.append({**meta, 'side': rd.sides[player], 'knifeRound': rd.is_knife})
         if not rd.is_knife:
-            for detector in LOCAL_V1_DETECTORS:
-                drafts.extend(DETECTORS[detector](match, rd.number, player))
+            # Every detector, plus what none of them reports: labels are how the inactive
+            # ones earn a place. Everyday batches still record the delivery detectors only.
+            found = [d for detect in DETECTORS.values() for d in detect(match, rd.number, player)]
+            drafts.extend(found + candidates.detect(match, rd.number, player, found))
     if not rounds:
         raise ValueError('No reviewable rounds were found for this player.')
     drafts.sort(key=lambda d: (d.round, d.t, d.detector))
@@ -153,7 +156,7 @@ def parse(root: Path, payload: dict, work: Path):
                                (match_id, player, match_id, player)).fetchall()
     offset = max((int(f['id'][1:]) for row in previous for f in json.loads(row['payload'])['findings']), default=0)
     findings = [to_finding(d, f'F{i}').model_dump(by_alias=True, mode='json') for i, d in enumerate(drafts, offset + 1)]
-    snapshot = {'playerId': player, 'rounds': rounds, 'findings': findings, 'policy': policy_description('local-v1'),
+    snapshot = {'playerId': player, 'rounds': rounds, 'findings': findings, 'policy': policy_description('all'),
                 'version': version, 'warnings': saved['warnings'], 'analysisSha256': digest(folder / 'analysis.json')}
     snapshot['id'] = hashlib.sha256(encode(snapshot).encode()).hexdigest()
     return snapshot
