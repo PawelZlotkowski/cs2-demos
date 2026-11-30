@@ -26,7 +26,7 @@ class NearbyDeath:
     outcome: str
 
 
-def nearby_deaths(rd: RoundData, player_id: str) -> list[NearbyDeath]:
+def nearby_deaths(rd: RoundData, player_id: str, radius_m: float = TRADE_RADIUS_M) -> list[NearbyDeath]:
     side = rd.sides.get(player_id)
     if side not in ("T", "CT"):
         return []
@@ -52,7 +52,7 @@ def nearby_deaths(rd: RoundData, player_id: str) -> list[NearbyDeath]:
         if not player or not player[4] or victim_pos is None:
             continue
         separation = math.dist(player[:3], victim_pos) * UNITS_TO_M
-        if not math.isfinite(separation) or separation > TRADE_RADIUS_M + 1e-9:
+        if not math.isfinite(separation) or separation > radius_m + 1e-9:
             continue
         deadline = min(death.t + TRADE_WINDOW_S, rd.duration)
         response = next((k for k in kills if k.victim == death.attacker
@@ -74,9 +74,14 @@ def nearby_deaths(rd: RoundData, player_id: str) -> list[NearbyDeath]:
 
 
 def successful_trades(rd: RoundData, player_id: str) -> list[NearbyDeath]:
-    """One positive finding/count per revenge kill, even after a multi-kill."""
+    """One positive finding/count per revenge kill, even after a multi-kill.
+
+    A revenge kill is a trade at any distance: Aleksander's Anubis and Ancient
+    reviews (24 Nov 2026) praised trades made from 6 to 30 m away. The 5 m
+    radius only decides whether a missed trade was the player's to make.
+    """
     out, seen = [], set()
-    for event in nearby_deaths(rd, player_id):
+    for event in nearby_deaths(rd, player_id, radius_m=math.inf):
         response = event.response
         if event.outcome == "traded" and response is not None:
             key = (response.tick, response.victim)

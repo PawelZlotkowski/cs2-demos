@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -8,7 +9,7 @@ BUNDLED_FIXTURE = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "s
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RR_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="RR_", env_file=os.getenv("RR_ENV_FILE", ".env"), extra="ignore")
 
     app_name: str = "Round Reviewer API"
     data_dir: Path = Path(__file__).resolve().parents[2] / "data"
@@ -46,6 +47,8 @@ class Settings(BaseSettings):
     llm_top_p: float | None = None
     llm_top_k: int | None = None
     llm_min_p: float | None = None
+    # Sent with every request so runs repeat; RR_LLM_SEED=-1 asks llama-server for a random one, None omits it
+    llm_seed: int | None = 20261125
     # How the agent reaches the tools: "mcp" (cs2-demo server in-process over
     # the MCP protocol, or RR_MCP_URL / RR_MCP_COMMAND) or "inprocess"
     coach_tools: str = "mcp"
@@ -60,6 +63,8 @@ class Settings(BaseSettings):
     labels_dir: Path | None = None
     # Fine-tuning set built from the traces (T50); the Lab Dataset tab reviews it (T51)
     dataset_dir: Path | None = None
+    # Private corpus manifest.csv (demoSha256, split): label scores and the dataset split by it
+    corpus_manifest: Path | None = None
     # Knowledge base (plan §7): markdown folder, optional local embedding server
     knowledge_dir: Path | None = None
     embed_url: str | None = None

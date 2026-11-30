@@ -1,10 +1,9 @@
+import pandas as pd
+
 from app.analysis.match_data import build_match_data
 from app.analysis.run import analyse_player
 from app.processing.normalize import normalize_parsed
 from tests.analysis import synthetic_demo as sd
-import pandas as pd
-import pytest
-from app.processing.parse_demo import ParseError
 
 
 def _normalised():
@@ -46,7 +45,8 @@ def test_end_to_end_analysis_on_synthetic_demo():
     t1 = sd.sid(sd.T_IDS[0])
     result = analyse_player(match, t1)
     detectors = {f.detector for f in result.findings}
-    assert {"unused_utility", "team_flash", "opening_duel", "good_plays"} <= detectors
+    assert {"team_flash", "opening_duel", "good_plays"} <= detectors
+    assert "unused_utility" not in detectors  # T1's death was traded by T2 within the trade window
     moving = next(f for f in result.findings if f.detector == "shot_while_moving")
     assert moving.kind == "context" and moving.evidence["shots"] == 2
     assert "untraded_death" not in detectors  # Selected player died, no nearby mate death while alive.
@@ -56,40 +56,14 @@ def test_end_to_end_analysis_on_synthetic_demo():
     assert result.moments and all(set(m.finding_ids) <= {f.id for f in result.findings} for m in result.moments)
 
 
-def test_restart_does_not_create_a_round_or_duplicate_kills():
+def test_half_time_round_end_does_not_duplicate_a_round():
+    # anc-072: a winnerless round_end fires in the half-time break, with no freeze_end
+    # since the previous round. It used to reuse that round's freeze_end as its start.
     parsed = sd.build()
-    parsed.round_ends = pd.concat([parsed.round_ends, pd.DataFrame([
-        {"tick": 8000, "winner": None, "round": 2, "reason": None},
-        {"tick": 7000, "winner": "CT", "round": 1, "reason": "t_killed"},
-    ])], ignore_index=True)
-    normal = normalize_parsed("restart", parsed)
-    assert [(r["startTick"], r["endTick"]) for r in normal["rounds"]] == [(1000, 7000), (9000, 15000)]
-    assert [[k["tick"] for k in r["kills"]] for r in normal["analysis"]["rounds"]] == [[2000, 2100], [10000]]
-
-
-def test_missing_freeze_end_uses_this_round_start():
-    parsed = sd.build()
-    parsed.freeze_ends = parsed.freeze_ends.iloc[:1]
-    normal = normalize_parsed("missing-freeze", parsed)
-    assert normal["rounds"][1]["startTick"] == 7100
-    assert [k["tick"] for k in normal["analysis"]["rounds"][1]["kills"]] == [10000]
-
-
-def test_missing_boundaries_fail_instead_of_inventing_a_clock():
-    parsed = sd.build()
-    parsed.freeze_ends = parsed.freeze_ends.iloc[:1]
-    parsed.round_starts = parsed.round_starts.iloc[:1]
-    with pytest.raises(ParseError, match="missing round boundaries"):
-        normalize_parsed("missing-start", parsed)
-
-
-def test_aborted_round_freeze_is_not_reused_after_restart():
-    parsed = sd.build()
-    parsed.round_ends = pd.concat([parsed.round_ends, pd.DataFrame([
-        {"tick": 8500, "winner": None, "round": 2, "reason": None},
-    ])], ignore_index=True)
-    parsed.freeze_ends = pd.DataFrame({"tick": [1000, 8000]})
-    parsed.round_starts = pd.DataFrame({"tick": [0, 7100, 8500]})
-    # round_start may share the restart tick; there is no completed round there.
-    normal = normalize_parsed("restart-without-freeze", parsed)
-    assert normal["rounds"][1]["startTick"] >= 8500
+    parsed.round_ends = pd.DataFrame(
+        {"tick": [7000, 8000, 15000], "winner": ["CT", None, "T"],
+         "reason": ["t_killed", None, "ct_killed"], "round": [1, 2, 3]}
+    )
+    out = normalize_parsed("match-half", parsed)
+    match = build_match_data(out["analysis"], out["round_replays"])
+    assert [(r.number, r.start_tick, r.end_tick) for r in match.rounds] == [(1, 1000, 7000), (2, 9000, 15000)]

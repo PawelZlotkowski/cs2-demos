@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -25,8 +26,9 @@ from app.auth.store import digest, users
 from app.coach import tools
 from app.core.config import settings
 from app.main import app
+from app.models.contracts import MatchStatus
 from app.repositories.matches import repo
-from app.services.gpu import GpuQueue, JobCancelled, QueueFull
+from app.services.gpu import GpuQueue, JobCancelled, QueueFull, gpu
 
 PASSWORD = "correct horse battery"
 
@@ -319,6 +321,39 @@ def test_share_link(people, monkeypatch):
     assert new_client().get(f"/shared/{token}").status_code == 404
 
 
+def test_shared_replay_stays_in_its_match(people, monkeypatch):
+    from app.main import ROUTERS
+
+    mid, _pid, _admin, alice, *_ = people
+    monkeypatch.setattr(settings, "share_links", True)
+    token = alice.post(f"/matches/{mid}/share").json()["token"]
+    anon = new_client()
+
+    view = anon.get(f"/shared/{token}").json()
+    assert view["findings"] and view["roundStats"] and view["playerId"] == view["roundStats"][0]["playerId"]
+    rounds = anon.get(f"/shared/{token}/rounds").json()
+    assert [r["id"] for r in rounds] == [r["id"] for r in alice.get(f"/matches/{mid}/rounds").json()]
+    assert all(r["clip"] is None for r in rounds)
+    replay = anon.get(f"/shared/{token}/rounds/{rounds[0]['id']}/replay")
+    assert replay.status_code == 200 and replay.json()["samples"] and replay.json()["matchId"] == "shared"
+    # Names only: no SteamID anywhere in what a link opens
+    assert not re.search(r"7656119\d{10}", view.__repr__() + rounds.__repr__() + replay.text)
+
+    # Nothing beyond the token's match: unknown rounds, match ids and other paths are refused
+    assert anon.get(f"/shared/{token}/rounds/r999/replay").status_code == 404
+    assert anon.get(f"/shared/{mid}/rounds").status_code == 404
+    assert anon.get(f"/shared/{token}/matches/{mid}/rounds").status_code == 404
+    shared = [r for router in ROUTERS for r in router.routes if isinstance(r, APIRoute) and r.path.startswith("/shared/")]
+    assert all(r.methods <= {"GET", "HEAD"} and "{match_id}" not in r.path and "{player_id}" not in r.path for r in shared)
+
+    # A revoked token answers like an unknown one
+    unknown = anon.get("/shared/not-a-token/rounds")
+    assert alice.delete(f"/matches/{mid}/share").status_code == 204
+    revoked = anon.get(f"/shared/{token}/rounds/{rounds[0]['id']}/replay")
+    assert revoked.status_code == unknown.status_code == 404 and revoked.json() == unknown.json()
+    assert anon.get(f"/shared/{token}/rounds").status_code == 404
+
+
 # --- admin panel API ---
 
 
@@ -352,6 +387,17 @@ def test_admin_deletes_a_match(people):
     assert admin.delete(f"/admin/matches/{mid}").status_code == 204
     assert alice.get(f"/matches/{mid}").status_code == 404
     assert not (repo.matches_dir / mid).exists()
+
+
+def test_a_processing_match_cannot_be_deleted(people):
+    """The running job would write it back after the delete (audit 22 Nov #9)."""
+    mid, _pid, admin, alice, *_ = people
+    repo.set_status(mid, MatchStatus.explaining)
+    assert alice.delete(f"/matches/{mid}").status_code == 409
+    assert admin.delete(f"/admin/matches/{mid}").status_code == 409
+    assert repo.get(mid) is not None
+    repo.set_status(mid, MatchStatus.complete)
+    assert alice.delete(f"/matches/{mid}").status_code == 204
 
 
 def test_backup_and_restore(people):
@@ -551,6 +597,18 @@ def test_gpu_queue_runs_one_at_a_time_and_cancels():
     release.set()
     th.join()
     assert errors and q.snapshot()["finished"][0]["state"] in ("cancelled", "done")
+
+
+def test_on_demand_coach_text_uses_the_gpu_queue(analysed):
+    """Explain and review routes share the pipeline's one GPU slot (audit 22 Nov #11)."""
+    mid, pid = analysed
+    c, base = new_client(), f"/matches/{mid}/players/{pid}"
+    assert c.get(f"{base}/moments/m1/explanation").status_code == 200
+    assert c.post(f"{base}/rounds/2/explain", json={}).status_code == 200
+    assert c.get(f"{base}/review/summary").status_code == 200
+    assert c.get(f"{base}/review/wrapup").status_code == 200
+    kinds = sorted(j["kind"] for j in gpu.snapshot()["finished"] if j["matchId"] == mid)
+    assert kinds == ["explain", "explain_round", "review", "review"]
 
 
 def test_session_token_is_not_stored_in_plain_text(analysed, auth_on):

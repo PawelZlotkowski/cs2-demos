@@ -22,6 +22,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from app.annotation.store import Conflict, encode, now
+from app.processing.time_utils import post_round_tail
 from app.models.annotation import StrictModel
 
 
@@ -185,25 +186,23 @@ class Media:
                 result.append(self.public(row))
             return result
 
-    def prepare(self, demo, player, rnd, value, *, support=None):
+    def prepare(self, demo, player, rnd, value):
         replay = self.round(demo, player, rnd)
         if value.anchor > replay['durationSec']:
             raise ValueError('The decision is outside this round.')
-        support_start, support_end = support or (value.anchor, value.anchor)
-        if (not all(isinstance(t, (float, int)) and math.isfinite(t) for t in (support_start, support_end))
-                or not 0 <= support_start <= value.anchor <= support_end <= replay['durationSec']):
-            raise ValueError('The supporting events are outside this round. Prepare the player again.')
-        start = max(0., support_start - value.before)
-        end = min(replay['durationSec'], support_end + value.after)
-        ticks = [max(replay['startTick'], replay['startTick'] + math.floor(start * replay['tickRate'])),
-                 min(replay['endTick'], replay['startTick'] + math.ceil(end * replay['tickRate']))]
+        after = next((r for r in self.store.snapshot(demo, player)['rounds'] if r['number'] == rnd + 1), None)
+        tail = post_round_tail(replay['endTick'], after and after['startTick'], replay['tickRate'])
+        start = max(0., value.anchor - value.before)
+        end = min(replay['durationSec'] + tail, value.anchor + value.after)
+        last = replay['endTick'] + int(tail * replay['tickRate'])  # the recording, not the radar, may show post-round time
+        ticks = [min(last, replay['startTick'] + round(t * replay['tickRate'])) for t in (start, end)]
         if ticks[1] <= ticks[0]:
             raise ValueError('Choose a non-empty context window.')
         metadata = {'source': 'csdm', 'anchor': value.anchor, 'requestedBefore': value.before,
                     'requestedAfter': value.after, 'startTick': ticks[0], 'endTick': ticks[1],
                     'start': (ticks[0] - replay['startTick']) / replay['tickRate'],
                     'end': (ticks[1] - replay['startTick']) / replay['tickRate'], 'createdAt': now(),
-                    'contextClamped': start > support_start - value.before or end < support_end + value.after,
+                    'contextClamped': start > value.anchor - value.before or end < value.anchor + value.after,
                     'alignmentConfirmed': False}
         return metadata
 

@@ -48,7 +48,7 @@ A browser Studio for reviewing CS2 demos with radar replay, selected moments, re
 
 ## Run locally
 
-From this folder in PowerShell, run `./start-local.ps1 -Check`, then `./start-local.ps1`. Open `http://127.0.0.1:3003`. This uses the installed Python/Node dependencies and stores local data in ignored `.local/`. The optional model and CS2 recording are off until explicitly enabled; see the [runbook](docs/LOCAL-V1-RUNBOOK.md).
+From this folder in PowerShell, run `./start-local.ps1 -Check`, then `./start-local.ps1`. Open `http://127.0.0.1:3003`. This uses the installed Python/Node dependencies and stores local data in ignored `.local/`. A plain start runs the full app, including the local model and CS2 recording, and starts the model server and recorder database if they are down; see the [runbook](docs/LOCAL-V1-RUNBOOK.md).
 
 ## Existing Docker baseline
 

@@ -14,7 +14,8 @@ import math
 from app.analysis.detectors.common import FindingDraft, weapon_key, zone_of
 from app.analysis.match_data import MatchData, Shot
 
-# Historical project values; versioned game-build weapon data is still needed.
+# Max speeds match CS2 weapons.vdata (checked 23 Nov 2026). The 0.34 x max speed rule comes
+# from the CS:GO source; CS2's own ramp is not public.
 WEAPON_MAX_SPEED = {
     "ak47": 215, "m4a1": 225, "m4a1_silencer": 225, "m4a4": 225,
     "m4a1s": 225, "famas": 220, "galilar": 215,

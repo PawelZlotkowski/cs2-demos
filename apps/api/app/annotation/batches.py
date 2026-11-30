@@ -93,11 +93,11 @@ class Batches:
         identity = hashlib.sha256(encode([demo, player, snapshot['id'], float(value.before), float(value.after), GROUPING_VERSION]).encode()).hexdigest()[:32]
         moments = []
         for finding in sorted(snapshot['findings'], key=lambda f: (f['round'], f['t'], f['id'])):
-            evidence = finding.get('evidence', {})
-            metadata = self.media.prepare(demo, player, finding['round'],
-                                          ClipRequest(anchor=finding['t'], before=value.before, after=value.after),
-                                          support=(evidence.get('contextStartS', finding['t']),
-                                                   evidence.get('contextEndS', finding['t'])))
+            # A lasting play (trade, multi-kill, clutch) widens its context to show every kill.
+            first, last = finding.get('span') or (finding['t'], finding['t'])
+            metadata = self.media.prepare(demo, player, finding['round'], ClipRequest(
+                anchor=finding['t'], before=min(60, value.before + finding['t'] - first),
+                after=min(60, value.after + last - finding['t'])))
             metadata.update(batchId=identity, snapshotId=snapshot['id'], finding=finding)
             moments.append(metadata)
         grouped = group_moments(moments)

@@ -10,6 +10,12 @@ def test_fresh_api_defaults_to_delivery_profile(monkeypatch):
     assert Settings(_env_file=None, analysis_profile='all').analysis_profile == 'all'
 
 
+def test_policy_version_names_the_detector_revision():
+    from app.analysis.policy import policy_description
+    assert policy_description('local-v1')['version'] == 'local-v1.3'
+    assert policy_description('all')['version'] == 'legacy-all-v1.3'
+
+
 def test_local_policy_keeps_evidence_but_does_not_call_speculative_detectors(monkeypatch):
     from app.analysis.detectors import DETECTORS
 

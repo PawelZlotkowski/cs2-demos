@@ -131,7 +131,7 @@ class RecorderTests(unittest.TestCase):
                     recorder.run(['csdm', 'analyze', 'qa.dem'])
 
     def test_unknown_source_fallback_requires_selected_player_in_roster(self):
-        player = '76561198176358539'
+        player = '76561198000000002'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             commands = []
@@ -141,7 +141,7 @@ class RecorderTests(unittest.TestCase):
                     raise RuntimeError('The demo source could not be detected, use --source to force one')
                 if command[1] == 'json':
                     roster = Path(command[command.index('--output-folder')+1])
-                    (roster/'match.json').write_text(json.dumps({'players':[{'steamId':player,'name':'zock9'}]}))
+                    (roster/'match.json').write_text(json.dumps({'players':[{'steamId':player,'name':'qa-player'}]}))
                 return 'success'
             with patch.object(recorder, 'run', side_effect=fake_run):
                 recorder.prepare_recording_demo('csdm', root/'match.dem', root, player)
@@ -153,7 +153,7 @@ class RecorderTests(unittest.TestCase):
             root = Path(directory)
             with patch.object(recorder, 'run', side_effect=RuntimeError('Malformed demo')) as run:
                 with self.assertRaisesRegex(RuntimeError, 'Malformed demo'):
-                    recorder.prepare_recording_demo('csdm', root/'match.dem', root, '76561198176358539')
+                    recorder.prepare_recording_demo('csdm', root/'match.dem', root, '76561198000000002')
                 self.assertEqual(run.call_count, 1)
 
     def test_fallback_failure_is_not_accepted(self):
@@ -163,12 +163,12 @@ class RecorderTests(unittest.TestCase):
                 RuntimeError('The demo source could not be detected'), RuntimeError('Failed to analyze match.dem')
             ]) as run:
                 with self.assertRaisesRegex(RuntimeError, 'Failed to analyze'):
-                    recorder.prepare_recording_demo('csdm', root/'match.dem', root, '76561198176358539')
+                    recorder.prepare_recording_demo('csdm', root/'match.dem', root, '76561198000000002')
                 self.assertEqual(run.call_count, 2)
 
     def test_mixed_players_never_start_a_session(self):
         with tempfile.TemporaryDirectory() as directory:
-            job = dict(id='a'*32, lease='b'*32, demo='demo-'+'c'*64, player='76561198176358539',
+            job = dict(id='a'*32, lease='b'*32, demo='demo-'+'c'*64, player='76561198000000002',
                        round=1, start=0, end=10, startTick=1000, endTick=1640)
             with patch.object(recorder, 'run') as run:
                 with self.assertRaisesRegex(ValueError, 'one demo, player and lease'):
@@ -185,7 +185,7 @@ class RecorderTests(unittest.TestCase):
                 return 'success'
             with patch.object(recorder, 'run', side_effect=fake_run):
                 with self.assertRaisesRegex(RuntimeError, 'selected player is missing'):
-                    recorder.prepare_recording_demo('csdm', root/'match.dem', root, '76561198176358539')
+                    recorder.prepare_recording_demo('csdm', root/'match.dem', root, '76561198000000002')
 
     def test_ambiguous_outputs_are_not_substituted(self):
         with tempfile.TemporaryDirectory() as directory:

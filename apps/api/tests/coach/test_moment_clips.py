@@ -178,6 +178,35 @@ def test_csdm_record_finds_the_clip_in_a_per_video_subfolder(tmp_path, monkeypat
     assert out.read_bytes().startswith(b"\x00\x00\x00\x18ftyp")
 
 
+def test_recordings_are_remuxed_to_aac_so_safari_plays_them(tmp_path):
+    """CS:DM writes MP3 audio inside the MP4; Safari needs AAC. The video stream is copied, not re-encoded."""
+    import json
+    import subprocess
+
+    from app.processing import video_clips
+
+    probe = video_clips._ffprobe()
+    ffmpeg = Path(probe).with_name(Path(probe).name.replace("ffprobe", "ffmpeg")) if probe else None
+    if not ffmpeg or not ffmpeg.is_file():
+        pytest.skip("ffmpeg is not installed next to ffprobe")
+    clip = tmp_path / "c1.mp4"
+    subprocess.run(
+        [str(ffmpeg), "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=1",
+         "-f", "lavfi", "-i", "sine=duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-c:a", "libmp3lame", "-shortest", str(clip)],
+        check=True, capture_output=True,
+    )
+
+    def codecs() -> dict[str, str]:
+        out = subprocess.run([probe, "-v", "error", "-show_streams", "-of", "json", str(clip)], capture_output=True, text=True)
+        return {s["codec_type"]: s["codec_name"] for s in json.loads(out.stdout)["streams"]}
+
+    assert codecs() == {"video": "h264", "audio": "mp3"}
+    video_clips.make_browser_playable(clip)
+    assert codecs() == {"video": "h264", "audio": "aac"}
+    assert not list(tmp_path.glob("*.aac.mp4"))
+
+
 def test_csdm_record_never_takes_an_older_clip_when_nothing_was_recorded(tmp_path, monkeypatch):
     from app.processing import video_clips
     import os

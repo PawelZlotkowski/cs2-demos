@@ -87,6 +87,19 @@ def test_fact_without_citation_fails():
     assert not r.ok and any("without a citation" in e for e in r.errors)
 
 
+def test_naming_the_asked_round_needs_no_citation():
+    # 24 Nov live Ask: an honest "I can only see round 5" was rejected twice and the template shown
+    ctx = VerifyContext.build([F12, F13], round_durations={7: 95.0}, extra_numbers={7.0})
+    ok = verify_text(
+        "I cannot tell if this happens in other rounds because I can only see round 7. "
+        "You died in Palace with 2 teammates alive [F12].", ctx, "en")
+    assert ok.ok, ok.errors
+    # Another round, or a measured number next to the round, is still a fact that must cite
+    for text in ("You also died alone in round 9.", "In round 7 your nearest teammate was 24.6 m away."):
+        r = verify_text(text, ctx, "en", require_citation=False)
+        assert any("without a citation" in e for e in r.errors), text
+
+
 def test_knowledge_ids_must_come_from_a_tool():
     assert not check("Palace is a common spot to be isolated [F12][K7].").ok
 
@@ -197,6 +210,17 @@ def test_valid_picks():
     assert all(m.source == "agent" for m in r.moments)
 
 
+def test_agent_window_is_widened_to_show_a_lasting_play_in_full():
+    clutch = finding("F9", round=7, t=20.0, kind="good", detector="good_plays", template="good_plays.clutch",
+                     span=(20.0, 41.0))
+    picks = [pick("F1"), pick("F3"), pick("F4", "good"), pick("F5", "good"), pick("F6", findingIds=["F6", "F7"]),
+             {"round": 7, "t0": 15.0, "t1": 23.0, "findingIds": ["F9"], "kind": "good", "pickedBecause": "[F9] clutch"}]
+    r = verify_moments(picks, FINDINGS + [clutch])
+    assert r.ok, r.errors
+    m = next(m for m in r.moments if m.finding_ids == ["F9"])
+    assert (m.t0, m.t1) == (15.0, 44.0)  # the model saw only t=20; the clutch kills run to 41 s
+
+
 def test_picks_need_count_and_mix():
     r = verify_moments([pick("F1"), pick("F2"), pick("F3"), pick("F6"), pick("F4", "good")], FINDINGS)
     assert not r.ok and any("good plays" in e for e in r.errors)
@@ -217,6 +241,17 @@ def test_pick_errors():
     for needle, bad in cases.items():
         r = verify_moments([bad, *base], FINDINGS)
         assert any(needle in e for e in r.errors), (needle, r.errors)
+
+
+def test_picks_may_not_repeat_one_type_three_times_while_another_exists():
+    """F1, F2 and F6 share a detector; F3 (dry_peek) is another mistake the model could have used.
+    F8 fills the ranker's sixth slot, so the ranker itself keeps to two untraded deaths."""
+    fs = FINDINGS + [finding("F8", round=8, t=30.0, kind="good", detector="good_plays", template="good_plays.clutch")]
+    r = verify_moments([pick("F1"), pick("F2"), pick("F6"), pick("F4", "good"), pick("F5", "good")], fs)
+    assert not r.ok and any("At most 2 mistake moments" in e and "dry_peek" in e for e in r.errors), r.errors
+    only_one_type = [f for f in FINDINGS if f.id != "F3"]
+    r = verify_moments([pick("F1"), pick("F2"), pick("F6"), pick("F4", "good"), pick("F5", "good")], only_one_type)
+    assert not any("At most" in e for e in r.errors), r.errors
 
 
 def test_picks_too_close_in_one_round():
@@ -255,6 +290,14 @@ def test_autocite_adds_the_finding_that_holds_the_number():
     assert verify_text(fixed, ctx, "en").ok
     # A number no candidate holds stays uncited, so the verifier still rejects it
     assert autocite("You waited 9.9 s.", ctx, ["F1", "F2"]) == "You waited 9.9 s."
+
+
+def test_autocite_cites_the_finding_whose_callout_the_advice_names():
+    ctx = VerifyContext.build([finding("F1", zone="A main")])
+    fixed = autocite("Flash A main before you peek. Hold your angle.", ctx, ["F1"])
+    assert fixed == "Flash A main before you peek [F1]. Hold your angle."
+    assert verify_text(fixed, ctx, "en").ok
+    assert autocite("Flash Palace first.", ctx, ["F1"]) == "Flash Palace first."
 
 
 @pytest.mark.parametrize(

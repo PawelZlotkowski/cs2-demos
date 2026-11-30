@@ -16,7 +16,8 @@ def detect(match: MatchData, round_no: int, player_id: str) -> list[FindingDraft
         return []
     out = []
     for event in nearby_deaths(rd, player_id):
-        if event.outcome == "traded":
+        # The killer died in the window: nothing was left to trade
+        if event.outcome in ("traded", "traded_by_teammate", "killer_unavailable"):
             continue
         death = event.death
         damage = sum(h.damage for h in rd.hurts if h.attacker == player_id

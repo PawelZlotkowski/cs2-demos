@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.config import settings
 from app.models.contracts import ClipManifest, ClipStatus, RoundClip
-from app.repositories.matches import MatchRepository, repo
+from app.repositories.matches import ROUND_ID, MatchRepository, repo
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +92,8 @@ def save_manifest(manifest: ClipManifest, repository: MatchRepository | None = N
 
 
 def clip_file(match_id: str, round_id: str, repository: MatchRepository | None = None) -> Path:
+    if not ROUND_ID.fullmatch(round_id):
+        raise ValueError(f"Not a round id: {round_id!r}")
     return clips_dir(match_id, repository) / f"{round_id}.mp4"
 
 
@@ -380,6 +382,25 @@ def csdm_record(dem: Path, start_tick: int, end_tick: int, focus_steamid: str | 
         raise RuntimeError("CS Demo Manager did not produce an MP4 in the output folder.")
     if candidates[0].resolve() != out.resolve():
         shutil.move(str(candidates[0]), str(out))
+    make_browser_playable(out)
+
+
+def make_browser_playable(path: Path) -> None:
+    """Re-mux CS:DM's MP3-in-MP4 to AAC with the index first, so Safari plays it; video is copied."""
+    probe = _ffprobe()
+    ffmpeg = Path(probe).with_name(Path(probe).name.replace("ffprobe", "ffmpeg")) if probe else None
+    if not ffmpeg or not ffmpeg.is_file():
+        return  # shortcut: without ffmpeg beside ffprobe the MP3 version stays; Chrome still plays it
+    tmp = path.with_name(path.stem + ".aac.mp4")
+    done = subprocess.run(
+        [str(ffmpeg), "-v", "error", "-y", "-i", str(path), "-map", "0", "-c:v", "copy",
+         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp)],
+        capture_output=True, timeout=120, check=False,
+    )
+    if done.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+        os.replace(tmp, path)
+    else:
+        tmp.unlink(missing_ok=True)
 
 
 def run_csdm(cmd: list[str], timeout: float) -> None:
@@ -390,19 +411,21 @@ def run_csdm(cmd: list[str], timeout: float) -> None:
     else:
         run_cmd = cmd
     try:
-        completed = subprocess.run(
-            run_cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        proc = subprocess.Popen(run_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except FileNotFoundError as exc:
         raise RuntimeError(
             "CS Demo Manager CLI was not found. Install CS:DM and add `csdm` to PATH."
         ) from exc
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
+        # subprocess.run would kill only cmd.exe, then wait forever on the pipe csdm and CS2 still hold
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False)
+        else:
+            proc.kill()
         raise RuntimeError("Gameplay recording timed out.") from exc
+    completed = subprocess.CompletedProcess(run_cmd, proc.returncode, stdout, stderr)
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
         raise RuntimeError(detail or f"Command failed: {' '.join(cmd)}")
@@ -434,8 +457,7 @@ def friendly_error(exc: Exception) -> str:
 video_worker = VideoWorker()
 
 
-def validate_recorded_media(path: Path) -> None:
-    """Reject empty/header-only files; this does not prove semantic POV alignment."""
+def _ffprobe() -> str | None:
     probe = shutil.which(settings.ffprobe_bin)
     if not probe and Path(settings.ffprobe_bin).is_file():
         probe = settings.ffprobe_bin
@@ -443,6 +465,12 @@ def validate_recorded_media(path: Path) -> None:
         candidate = Path.home() / '.csdm/ffmpeg/bin/ffprobe.exe'
         if candidate.is_file():
             probe = str(candidate)
+    return probe
+
+
+def validate_recorded_media(path: Path) -> None:
+    """Reject empty/header-only files; this does not prove semantic POV alignment."""
+    probe = _ffprobe()
     if not probe:
         raise RuntimeError('ffprobe is required to validate recordings. Set RR_FFPROBE_BIN.')
     checked = subprocess.run([probe, '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)], capture_output=True, text=True, timeout=20, check=False)

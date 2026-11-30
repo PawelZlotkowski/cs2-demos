@@ -39,6 +39,7 @@ def to_finding(d: FindingDraft, finding_id: str) -> Finding:
         evidence=d.evidence,
         summary=render(d.template, "en", {**d.evidence, "zone": d.zone, "round": d.round}),
         template=d.template,
+        span=(round(d.span[0], 3), round(d.span[1], 3)) if d.span else None,
     )
 
 

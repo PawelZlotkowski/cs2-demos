@@ -10,7 +10,12 @@ def policy_description(profile: str) -> dict:
     from app.analysis.detectors import DETECTORS
 
     return {
-        "version": "local-v1.1" if profile == "local-v1" else "legacy-all-v1.1",
+        "version": "local-v1.3" if profile == "local-v1" else "legacy-all-v1.3",
+        "changes": "v1.3 (24 Nov 2026, Anubis notes): unused utility skips players who used utility in the "
+                   "fight or kept one grenade after using the rest; trade kills count at any distance; "
+                   "trades, multi-kills and clutches carry a span so clips show every kill. "
+                   "v1.2 (23 Nov 2026): team flash skips dead players; no clutch after dying; traded deaths "
+                   "are not untraded deaths or unused utility; ranker reports scores at pick time.",
         "profile": profile,
         "detectors": list(LOCAL_V1_DETECTORS if profile == "local-v1" else DETECTORS),
         "interpretation": "Candidate moments for review, not proven mistakes. Missing evidence is not invented.",

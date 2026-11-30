@@ -235,9 +235,11 @@ def test_note_submission_feeds_only_current_permitted_examples(client, store):
     assert lookup() == []
     provenance = {'sourceMatchId':'match-one','split':'train','trainingPermitted':True}
     assert client.put(f'/api/demos/{DEMO}/provenance', headers=HEADERS, json=provenance).status_code == 200
-    assert lookup() == [{'revision':saved['revision'],'language':'en','detector':'untraded_death',
+    assert lookup() == [{'revision':saved['revision'],'language':'en','detector':'untraded_death','map':'de_ancient',
                          'signal':None,'decision':None,'note':'player had no clear view.'}]
-    assert not lookup(demoHash='a'*64) and not lookup(map='de_anubis') and not lookup(detectors=['unused_utility'])
+    assert not lookup(demoHash='a'*64) and not lookup(detectors=['unused_utility'])
+    # Judgement carries across maps; the note keeps its own map so its callouts are read as Ancient ones.
+    assert [r['map'] for r in lookup(map='de_anubis')] == ['de_ancient']
     duplicate = 'demo-' + 'b'*64
     store.register({'id':duplicate,'map':'de_ancient','players':[]})
     assert client.put(f'/api/demos/{duplicate}/provenance', headers=HEADERS, json=provenance).status_code == 200

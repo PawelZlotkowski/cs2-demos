@@ -21,13 +21,25 @@ from app.models.contracts import Finding, SelectedMoment
 
 TARGET = 6
 MIN_MOMENTS = 5
-MIN_EACH = 2
+MIN_EACH = 3  # with TARGET 6: three mistakes and three good plays whenever both exist
 GROUP_WINDOW_S = 6.0
 MAX_GROUP_SPAN_S = 20.0  # With lead/tail padding, stays below the 30 s agent limit.
 MIN_GAP_S = 10.0
 DIVERSITY = 0.7
+MAX_SAME = 2  # at most two moments of one type while other types are left
+
+
+def moment_type(f: Finding) -> str:
+    """What a moment is about: the detector, or the play for good_plays (clutch, multi_kill, ...)."""
+    return f.template if f.detector == "good_plays" else f.detector
 LEAD_S = 5.0  # seconds shown before the first finding
 TAIL_S = 3.0  # seconds shown after the last finding
+
+
+def play_window(findings: list[Finding]) -> tuple[float, float]:
+    """Lead before the first finding, tail after the last; a finding's span counts in full."""
+    return (max(0.0, min(f.span[0] if f.span else f.t for f in findings) - LEAD_S),
+            max(f.span[1] if f.span else f.t for f in findings) + TAIL_S)
 
 
 @dataclass
@@ -36,6 +48,7 @@ class _Candidate:
     findings: list[Finding]
     kind: str
     score: float
+    picked_score: float = 0.0  # score after the diversity penalty, when picked
 
     @property
     def lead(self) -> Finding:
@@ -47,8 +60,7 @@ class _Candidate:
 
     @property
     def window(self) -> tuple[float, float]:
-        return (max(0.0, min(f.t for f in self.findings) - LEAD_S),
-                max(f.t for f in self.findings) + TAIL_S)
+        return play_window(self.findings)
 
 
 def _candidates(findings: list[Finding]) -> list[_Candidate]:
@@ -80,10 +92,10 @@ def rank_moments(findings: list[Finding], target: int = TARGET) -> list[Selected
         return []
     cands = _candidates(findings)
     picked: list[_Candidate] = []
-    used_detectors: dict[str, int] = {}
+    used_detectors: dict[tuple[str, str], int] = {}
 
     def effective(c: _Candidate) -> float:
-        return c.score * (DIVERSITY ** used_detectors.get(c.lead.detector, 0))
+        return c.score * (DIVERSITY ** used_detectors.get((c.kind, moment_type(c.lead)), 0))
 
     def clashes(c: _Candidate) -> bool:
         ids = {f.id for f in c.findings}
@@ -99,9 +111,12 @@ def rank_moments(findings: list[Finding], target: int = TARGET) -> list[Selected
         options = [c for c in pool if c not in picked and not clashes(c)]
         if not options:
             return False
-        best = max(options, key=lambda c: (effective(c), -c.round, -c.t_mid))
+        fresh = [c for c in options if used_detectors.get((c.kind, moment_type(c.lead)), 0) < MAX_SAME]
+        best = max(fresh or options, key=lambda c: (effective(c), -c.round, -c.t_mid))
+        best.picked_score = effective(best)
         picked.append(best)
-        used_detectors[best.lead.detector] = used_detectors.get(best.lead.detector, 0) + 1
+        key = (best.kind, moment_type(best.lead))
+        used_detectors[key] = used_detectors.get(key, 0) + 1
         return True
 
     for kind in ("mistake", "good"):
@@ -114,8 +129,7 @@ def rank_moments(findings: list[Finding], target: int = TARGET) -> list[Selected
     picked.sort(key=lambda c: (c.round, c.t_mid))
     moments: list[SelectedMoment] = []
     for i, c in enumerate(picked, start=1):
-        t0 = max(0.0, min(f.t for f in c.findings) - LEAD_S)
-        t1 = max(f.t for f in c.findings) + TAIL_S
+        t0, t1 = c.window
         ids = [c.lead.id] + [f.id for f in c.findings if f.id != c.lead.id]
         moments.append(
             SelectedMoment(
@@ -126,7 +140,7 @@ def rank_moments(findings: list[Finding], target: int = TARGET) -> list[Selected
                 finding_ids=ids,
                 kind=c.kind,  # type: ignore[arg-type]
                 picked_because=f"[{c.lead.id}] {c.lead.summary}",
-                score=round(effective(c), 3),
+                score=round(c.picked_score, 3),
                 source="ranker",
             )
         )

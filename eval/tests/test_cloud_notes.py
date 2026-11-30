@@ -110,3 +110,51 @@ def test_same_handle_used_locally_and_in_the_cloud_conflicts(tmp_path):
                     (label['matchId'], label['playerId'], label['snapshotId'], label['finding']['id'], 'alex',
                      encode({**label, 'labeller': 'alex', 'notes': 'local opinion'}), '2026-11-17T12:30:00+00:00'))
     assert import_notes(clean, fixture('cloud-notes-2-later-revision'))['imported'] == 1
+
+
+def test_corpus_manifest_split_overrides_the_labeller_store(tmp_path, monkeypatch):
+    from app.core.config import settings
+    store = Store(tmp_path / 'local')
+    import_notes(store, fixture('cloud-notes-1-initial'))
+    manifest = tmp_path / 'manifest.csv'
+    manifest.write_text('demoSha256,split\n' + 'a' * 64 + ',test\n', encoding='utf-8')
+    monkeypatch.setattr(settings, 'corpus_manifest', manifest)
+    assert coach_examples(store, ancient_query()) == [], 'the store says train, the manifest says test'
+
+
+def test_exported_notes_take_provenance_from_the_newest_export(tmp_path, monkeypatch):
+    from app.annotation.examples import file_examples
+    from app.core.config import settings
+    monkeypatch.setattr(settings, 'corpus_manifest', None)
+    demo = 'demo-' + 'b' * 64
+
+    def export(name, exported, split, permitted=True):
+        label = {'status': 'complete', 'verdict': 'correct', 'assessment': 'mistake', 'notes': 'Wait for the trade.',
+                 'language': 'en', 'matchId': demo, 'playerId': 'P', 'snapshotId': 's', 'labeller': 'L',
+                 'finding': {'id': 'F1', 'detector': 'untraded_death', 'evidence': {}},
+                 'footage': {'alignmentConfirmed': True, 'findings': [{'id': 'F1', 'detector': 'untraded_death', 'evidence': {}}]}}
+        (tmp_path / name).write_text(json.dumps({
+            'format': 'round-reviewer-notes-v1', 'labeller': 'L', 'exportedAt': exported,
+            'demos': {demo: {'metadata': {'id': demo, 'map': 'de_ancient', 'players': []},
+                             'provenance': {'split': split, 'trainingPermitted': permitted, 'sourceMatchId': ''}}},
+            'labels': [{'kind': 'clip', 'revision': 5, 'savedAt': exported, 'label': label}]}), encoding='utf-8')
+
+    # The newer export moved the demo to test; its file name sorts first, so file order alone would keep train.
+    export('L-notes-2026-11-25.json', '2026-11-25T00:00:00+00:00', 'test')
+    export('L-notes.json', '2026-11-18T00:00:00+00:00', 'train')
+    assert file_examples(ancient_query('a' * 64), [tmp_path]) == []
+    # On the same export time the stricter provenance wins, in either file order.
+    export('L-notes-2026-11-25.json', '2026-11-25T00:00:00+00:00', 'train', permitted=False)
+    export('L-notes.json', '2026-11-25T00:00:00+00:00', 'train')
+    assert file_examples(ancient_query('a' * 64), [tmp_path]) == []
+
+    # The frozen corpus manifest overrides a stale export split, in both directions.
+    manifest = tmp_path / 'manifest.csv'
+    monkeypatch.setattr(settings, 'corpus_manifest', manifest)
+    export('L-notes-2026-11-25.json', '2026-11-25T00:00:00+00:00', 'unassigned')
+    export('L-notes.json', '2026-11-18T00:00:00+00:00', 'unassigned')
+    manifest.write_text('demoSha256,split\n' + 'b' * 64 + ',train\n', encoding='utf-8')
+    assert [e['note'] for e in file_examples(ancient_query('a' * 64), [tmp_path])] == ['Wait for the trade.']
+    export('L-notes-2026-11-25.json', '2026-11-25T00:00:00+00:00', 'train')
+    manifest.write_text('demoSha256,split\n' + 'b' * 64 + ',test\n', encoding='utf-8')
+    assert file_examples(ancient_query('a' * 64), [tmp_path]) == []

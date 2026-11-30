@@ -12,6 +12,8 @@ def test_trade_kill_and_entry():
     plays = _plays(rd)
     assert plays["entry_kill"].evidence["victimName"] == "CT1"
     assert plays["trade_kill"].evidence["tradeTimeS"] == 2.0
+    assert plays["trade_kill"].span == (15.0, 17.0)  # teammate's death to the trade kill
+    assert plays["entry_kill"].span is None
     assert "multi_kill" not in plays
 
 
@@ -26,14 +28,26 @@ def test_multi_kill_and_clutch():
     rd = round_(winner="T", kills=kills)
     plays = _plays(rd)
     assert plays["multi_kill"].evidence["kills"] == 3
-    assert plays["clutch"].evidence == {"play": "clutch", "enemiesAlive": 5, "killsInClutch": 3,
-                                        "contextStartS": 8., "contextEndS": rd.duration}
+    assert plays["clutch"].evidence == {"play": "clutch", "enemiesAlive": 5, "killsInClutch": 3}
     assert plays["clutch"].severity == 0.95
+    assert plays["multi_kill"].span == (30.0, 40.0)
+    assert plays["clutch"].span == (8.0, 40.0)  # from the last teammate's death to the last clutch kill
 
 
 def test_lost_clutch_is_not_good():
     kills = [kill(5.0 + i, "ct1", p) for i, p in enumerate(("t2", "t3", "t4", "t5"))] + [kill(30.0, "ct1", "t1")]
     assert "clutch" not in _plays(round_(winner="CT", kills=kills))
+
+
+def test_no_clutch_when_the_player_died_before_the_bomb_won_the_round():
+    kills = [kill(30.0, "ct1", p) for p in ("t2", "t3", "t4", "t5")] + [kill(31.0, "t1", "ct2"), kill(60.0, "ct1", "t1")]
+    assert "clutch" not in _plays(round_(winner="T", kills=kills))
+    # Killed by the own bomb on the round-end tick
+    kills[-1] = kill(90.0, None, "t1", weapon="planted_c4")
+    assert "clutch" not in _plays(round_(winner="T", kills=kills))
+    # Killed after the round end: the clutch still stands
+    kills[-1] = kill(95.0, "ct1", "t1")
+    assert _plays(round_(winner="T", kills=kills))["clutch"].evidence["enemiesAlive"] == 5
 
 
 def test_flash_assist_and_utility_damage():
@@ -44,16 +58,3 @@ def test_flash_assist_and_utility_damage():
     plays = _plays(rd)
     assert plays["flash_assist"].evidence["killerName"] == "T2"
     assert plays["utility_damage"].evidence["utilityDamage"] == 55  # team damage ignored
-
-
-def test_aggregate_context_includes_distant_support_and_clutch_result():
-    rd = round_(winner="T", kills=[kill(t, "ct1", p) for t, p in zip((5,10,15,20), ("t2","t3","t4","t5"))]
-                + [kill(t, "t1", p) for t, p in zip((40,50,70,75,80), ("ct1","ct2","ct3","ct4","ct5"))],
-                hurts=[hurt(60, "t1", "ct2", 25, "inferno"), hurt(2, "t1", "ct1", 25, "hegrenade")])
-    plays = _plays(rd)
-    def span(play):
-        return (plays[play].evidence["contextStartS"], plays[play].evidence["contextEndS"])
-    assert span("multi_kill") == (40, 80)
-    assert span("clutch") == (20, rd.duration)
-    assert span("utility_damage") == (2, 60)
-    assert plays["utility_damage"].t == 2

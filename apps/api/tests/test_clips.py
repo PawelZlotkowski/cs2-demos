@@ -195,6 +195,20 @@ def test_replay_attaches_clip_metadata(client: TestClient):
     assert rounds[0]["clip"]["status"] == "ready"
 
 
+def test_round_id_cannot_reach_another_match(client: TestClient):
+    """"%5C" decodes to a folder separator on Windows (audit 22 Nov #5)."""
+    _seed_fake_match("match-own")
+    _seed_fake_match("match-victim")
+    VideoWorker(repo).process("match-victim")
+    clip = "..%5C..%5Cmatch-victim%5Cclips%5Cr1"
+    replay = "..%5C..%5Cmatch-victim%5Crounds%5Cr1"
+    assert client.get(f"/matches/match-own/clips/{clip}.mp4").status_code == 404
+    assert client.get(f"/matches/match-own/rounds/{replay}/replay").status_code == 404
+    assert repo.get_round_replay("match-own", "../../match-victim/rounds/r1") is None
+    with pytest.raises(ValueError):
+        clip_file("match-own", "../../match-victim/clips/r1")
+
+
 def test_disabled_skips_clips(client: TestClient, monkeypatch):
     monkeypatch.setattr(settings, "csdm_enabled", False)
     mid = "match-clipstest04"

@@ -61,6 +61,34 @@ def test_ranker_mixes_kinds_spreads_detectors_and_respects_gaps():
     assert all(m.source == "ranker" for m in moments)
 
 
+def test_ranker_picks_three_mistakes_and_three_good_plays_when_both_exist():
+    """Even when mistakes all score higher, the review is half good plays (owner request, 22 Nov)."""
+    findings = [_f(i, i, 20, "mistake", ["untraded_death", "dry_peek", "shot_while_moving", "team_flash"][i % 4], 0.9)
+                for i in range(1, 9)]
+    findings += [_f(10 + i, 10 + i, 20, "good", "good_plays", 0.3) for i in range(1, 5)]
+    kinds = [m.kind for m in rank_moments(findings)]
+    assert kinds.count("mistake") == 3 and kinds.count("good") == 3
+    only_two_good = [f for f in findings if not (f.kind == "good" and f.round > 12)]
+    kinds = [m.kind for m in rank_moments(only_two_good)]
+    assert kinds.count("good") == 2 and kinds.count("mistake") == 4  # fills up from the other kind
+
+
+def test_ranker_uses_at_most_two_moments_of_one_type_while_others_exist():
+    """Owner, 22 Nov: a review was five unused-utility deaths; other findings must get a turn."""
+    findings = [_f(i, i, 20, "mistake", "unused_utility", 0.9) for i in range(1, 6)]
+    findings += [_f(10, 10, 20, "mistake", "untraded_death", 0.4), _f(11, 11, 20, "mistake", "shot_while_moving", 0.3)]
+    findings += [_f(20 + i, 20 + i, 20, "good", "good_plays", 0.5) for i in range(1, 4)]
+    leads = [next(f for f in findings if f.id == m.finding_ids[0]).detector for m in rank_moments(findings)]
+    assert leads.count("unused_utility") == 2  # the third mistake slot goes to another type
+    assert "untraded_death" in leads and leads.count("good_plays") == 3
+
+
+def test_ranker_reports_each_score_at_pick_time():
+    """The diversity penalty applies to the later pick only (audit 23 Nov)."""
+    moments = rank_moments([_f(1, 3, 40, "mistake", "unused_utility", 0.65), _f(2, 5, 40, "mistake", "unused_utility", 0.65)])
+    assert [(m.round, m.score) for m in moments] == [(3, 0.65), (5, 0.455)]
+
+
 def test_ranker_with_few_findings():
     assert rank_moments([]) == []
     one = rank_moments([_f(1, 1, 3, "good", "good_plays", 0.5)])
@@ -74,6 +102,13 @@ def test_mixed_kind_chain_is_one_clip_not_two_copies():
     moments = rank_moments(fs)
     assert len(moments) == 1
     assert set(moments[0].finding_ids) == {"F1", "F2", "F3"}
+
+
+def test_moment_covers_every_kill_of_a_lasting_play():
+    clutch = _f(1, 1, 20, "good", "good_plays", 0.9).model_copy(update={"span": (20.0, 41.0)})
+    multi = _f(2, 2, 60, "good", "good_plays", 0.8).model_copy(update={"span": (48.0, 60.0)})
+    windows = {m.round: (m.t0, m.t1) for m in rank_moments([clutch, multi])}
+    assert windows == {1: (15.0, 44.0), 2: (43.0, 63.0)}
 
 
 def test_long_chains_never_create_long_or_overlapping_clips():

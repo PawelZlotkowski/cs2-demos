@@ -61,6 +61,13 @@ def test_outcomes_remain_distinct(response, outcome):
     assert nearby_deaths(rd, "t1")[0].outcome == outcome
 
 
+@pytest.mark.parametrize("attacker", ["t3", None])
+def test_killer_dead_in_the_window_is_not_an_untraded_death(attacker):
+    """A teammate traded, or the killer died otherwise: no finding (audit 23 Nov, finding 11)."""
+    rd = setup(response=[kill(21, attacker, "ct1")])
+    assert untraded_death.detect(match(rd), 2, "t1") == []
+
+
 def test_round_end_truncates_window():
     rd = setup()
     rd.duration = 22
@@ -95,3 +102,14 @@ def test_one_revenge_kill_does_not_create_two_good_plays():
     rd = setup(response=[kill(20.5, "ct1", "t3"), kill(21, "t1", "ct1")])
     rd.kills.append(rd.kills[0])
     assert len(successful_trades(rd, "t1")) == 1
+
+
+@pytest.mark.parametrize("distance", [10, 30])
+def test_distant_revenge_kill_is_a_trade_but_never_a_missed_one(distance):
+    # Aleksander's notes (24 Nov 2026) praised trades from 6-30 m; the 5 m radius is for missed trades only
+    rd = setup(distance, [kill(22, "t1", "ct1")])
+    assert untraded_death.detect(match(rd), 2, "t1") == []
+    trades = [f for f in good_plays.detect(match(rd), 2, "t1") if f.evidence["play"] == "trade_kill"]
+    assert len(trades) == 1 and trades[0].evidence["teammateDistanceM"] == distance
+    rd = setup(distance)  # nobody traded: a teammate dying this far away is not the player's trade to make
+    assert untraded_death.detect(match(rd), 2, "t1") == []
