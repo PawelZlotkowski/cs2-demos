@@ -68,7 +68,7 @@ If this PC already has a reachable database configured in CS Demo Manager, the l
 
 1. Enter a unique labeller handle, such as `alex`. Use that handle consistently on this PC.
 2. Import an Ancient or Anubis `.dem` or `.dem.zst` file.
-3. Select the player, keep **Automatically record detected moments** enabled, and press **Prepare player**.
+3. Select the player, keep **Automatically record all detected moments** enabled, and press **Prepare player**.
 4. Leave Steam signed in and Windows awake while recordings run. The launcher uses sessions of up to eight clips so results arrive in smaller groups.
 5. Open a ready clip and complete **Footage check**. Check the player, event timing and enough context. If the POV is wrong, the event is off, or the clip is unusable, choose that issue and describe it. The issue is exported for repair and excluded from training examples.
 6. Answer **Was this moment worth selecting for coaching?** A correct factual signal can still be an unhelpful moment. Explain what should change in **What did you notice?**; Polish or English notes are supported. Set the matching note language.

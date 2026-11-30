@@ -1,69 +1,71 @@
-# Round Reviewer
+# Round Reviewer clip labeller
 
-For the standalone Windows labeller, use the **`codex/labeller-recording`** branch
-and [installation and reviewer instructions](docs/LABELER-SETUP.md). Import your own
-Ancient/Anubis demo, choose a player, record the proposed moments, then assess the
-selection, individual signals and player decisions. [Polish quick start](docs/LABELER-FRIEND-INSTRUCTIONS.txt).
+You import a CS2 demo (Ancient or Anubis), pick a player, and the labeller records short clips of moments its detectors found. You watch each clip and say whether it was worth showing and what the player did right or wrong. Your notes improve the detectors and the coach.
 
-**Use this folder for ongoing work:** `C:\Users\pawel\Documents\cs2-demos-studio`.
+This branch (`codex/labeller-recording`) is the labeller. The Studio app lives on the [`dev` branch](https://github.com/PawelZlotkowski/cs2-demos/tree/dev).
 
-A browser Studio for reviewing CS2 demos with radar replay, selected moments, recorded clips and an evidence-based coach. Pawel and Aleksander are building it for their university project: first defence **17 November 2026**, final invited-user product and submission **6 December 2026**.
+## 1. Get the current version
 
-**20 October status:** the selected material from the four project folders is organised here. Studio remains the application baseline. Phase 1 improvements are preserved as integration patches; they have **not** been merged into the running application. **Design is paused.** Tactical Lens is saved as a reference, not implemented or approved as the final design.
+Open Docker Desktop first and wait until it is running. Then open PowerShell and run **one** of these.
 
-## Start here
+**You already have the labeller** (installed with `git clone`). Export your notes first (menu option 6), then, in your labeller folder:
 
-1. [Current delivery plan](docs/planning/FINAL-DELIVERY-PLAN.md) — scope, priorities, dates, owners and acceptance criteria.
-2. [Consolidation record](docs/consolidation/README.md) — what was kept, excluded and still needs integration.
-3. [Phase 1 integration checklist](integration/phase1/README.md) — safeguards to reconcile with existing accounts and contracts.
-4. [Local V1 runbook](docs/LOCAL-V1-RUNBOOK.md) — start on this PC, parser rules, recording checks and the immediate tasks for both students.
+```powershell
+git pull --ff-only; powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update -StartRecorder
+```
 
-## Where to work
+**You have it from a ZIP, or this is a new PC:**
 
-| Folder | Contents |
+```powershell
+git clone --branch codex/labeller-recording --single-branch https://github.com/PawelZlotkowski/cs2-demos.git RoundReviewer; cd RoundReviewer; powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update
+```
+
+ZIP version only: afterwards copy `labeler.env` from your old folder into the new `RoundReviewer` folder, double-click **Open labeller.cmd** there and choose **5** once. Your demos and notes are kept; they live in Docker, not in the folder.
+
+The command downloads the code, builds it (a few minutes the first time) and opens the labeller at `http://127.0.0.1:8765`.
+
+**Check it worked:** open `http://127.0.0.1:8765/api/config`. It must say `"version":"local-v1.3"`. If it shows an older version, run the command again.
+
+A new PC also needs Steam, CS2 and CS Demo Manager set up for recording: follow [First installation on Windows](docs/LABELER-SETUP.md#first-installation-on-windows) once.
+
+## 2. Label
+
+1. Enter your labeller name. Use the same one every time.
+2. Import a demo **you have not labelled before**. A demo prepared with the old version cannot be prepared again; the labeller will tell you, and your old notes stay.
+3. Pick the player, leave **Automatically record all detected moments** on, press **Prepare player**.
+4. Wait for clips. Keep Steam signed in and the PC awake while it records.
+5. For each clip:
+   - **Footage check**: right player, right moment, enough context? If not, pick the problem and describe it.
+   - **Was this moment worth selecting for coaching?** A real event can still be a routine moment.
+   - **What did you notice?** Write what happened and what you would tell the player. English or Polish.
+   - Press **Save note and next clip**.
+
+A detected moment is a candidate, not a proven mistake. Choose **Unsure** when you cannot tell.
+
+## 3. Send your notes
+
+Double-click **Open labeller.cmd**, choose **6 — Export my notes**, give a file path such as `C:\Users\You\Desktop\notes.json` and your labeller name. Send that file to Paweł.
+
+## Every day after that
+
+Double-click **Open labeller.cmd**:
+
+| Option | What it does |
 |---|---|
-| `apps/web/` | Next.js browser Studio, accounts and admin UI |
-| `apps/api/` | FastAPI, parsing, analysis, coach, RAG, accounts and storage |
-| `apps/mcp/` | MCP entry point using the application's tools |
-| `apps/tracker/` | Existing task board; older T/A task IDs are not the current delivery backlog |
-| `eval/`, `ml/` | Evaluation, labelling and fine-tuning utilities |
-| `data/knowledge/`, `data/labels/` | Knowledge sources, label formats and fixtures |
-| `docker/`, `compose.yaml` | Existing development containers |
-| `docs/planning/` | Current delivery, hosting, recording/training and UI plans |
-| `docs/university/` | The original supplied Word proposal |
-| `docs/consolidation/` | Source revisions, hashes, import manifest and verification |
-| `docs/reference/phase1/` | Historical audits, validation reports, research and skill drafts |
-| `docs/replay/`, `docs/coach/`, `docs/handoff/` | Existing technical documentation; current planning overrides older decisions |
-| `integration/phase1/` | Five reviewable patch sets; reference material, not a second runnable app |
-| `prototype/` | Saved Tactical Lens study and original Studio reference; design paused |
-| `tools/` | Development and consolidation utilities |
+| 1 | Start the labeller and open the browser |
+| 2 | Start recording queued clips |
+| 5 | Update: download the newest version and rebuild |
+| 6 | Export my notes |
+| 8 | Back up everything to a ZIP |
 
-## Current product boundaries
+## If something goes wrong
 
-- Browser Studio; no floating desktop or native-app shell.
-- Ancient and Anubis; English and Polish. Map scope changed by Pawel on 25 October. Legacy Mirage fixtures remain for regression checks.
-- Cloud API and parsing shared by both students; local inference and Windows recording on Pawel's RTX 5080 PC.
-- Invited users by 6 December; unrestricted public access later.
-- About $30 total for optional rented-GPU experiments, separate from CPU hosting.
+| Problem | What to do |
+|---|---|
+| "Docker is unavailable" | Open Docker Desktop, wait until it is running, try again |
+| `git pull` fails | Send Paweł the message; your notes are untouched |
+| Config still shows an old version | Run the update command again and refresh the browser |
+| Clips never arrive | Choose option 2; check CS Demo Manager can record a short video by itself. Recorder log: `.local\portable-recorder.stderr.log` |
+| "New parser output differs from reviewed telemetry" | That demo was prepared with the old version. Label a different demo |
 
-## Run locally
-
-From this folder in PowerShell, run `./start-local.ps1 -Check`, then `./start-local.ps1`. Open `http://127.0.0.1:3003`. This uses the installed Python/Node dependencies and stores local data in ignored `.local/`. A plain start runs the full app, including the local model and CS2 recording, and starts the model server and recorder database if they are down; see the [runbook](docs/LOCAL-V1-RUNBOOK.md).
-
-## Existing Docker baseline
-
-With Docker Desktop running, use `docker compose up --build` from this folder. Web: `http://localhost:3000`. API: `http://localhost:8000`.
-
-For local Python/Node setup, model configuration, recording prerequisites and checks, use [RUN-LOCALLY](docs/RUN-LOCALLY.md). Use disposable data directories for tests. Cloud/invited-user readiness still requires domain integration and the delivery plan's release gates.
-
-## Ownership
-
-**Pawel:** application integration, API/parser, contracts, replay, recording, accounts, jobs and deployment.
-
-**Aleksander:** model configuration, agent/RAG, datasets, bilingual evaluation, fine-tuning experiments and research reporting.
-
-**Both:** labelling calibration, acceptance, invited-user feedback and the defence.
-
-Use one authoritative backlog: [FINAL-DELIVERY-PLAN](docs/planning/FINAL-DELIVERY-PLAN.md). The integration checklist expands existing RR tasks rather than creating a competing schedule.
-
-The other source folders remain intact as recovery copies. Work here going forward. No originals, demos, credentials or runtime databases were deleted or relocated; no commits or pushes were made.
+Full guide: [docs/LABELER-SETUP.md](docs/LABELER-SETUP.md). Po polsku: [docs/LABELER-FRIEND-INSTRUCTIONS.txt](docs/LABELER-FRIEND-INSTRUCTIONS.txt).
