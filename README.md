@@ -66,6 +66,8 @@ Double-click **Open labeller.cmd**:
 | `git pull` fails | Send Paweł the message; your notes are untouched |
 | Config still shows an old version | Run the update command again and refresh the browser |
 | Clips never arrive | Choose option 2; check CS Demo Manager can record a short video by itself. Recorder log: `.local\portable-recorder.stderr.log` |
+| CS2 plays the demo from the beginning at normal speed, on the wrong player, and no clip arrives | Your labeller folder is nested too deep. Update (section 1), or move the folder somewhere short such as `C:\RoundReviewer` |
+| Error boxes titled "AfxHookSource2" when CS2 starts | HLAE is older than CS2. In CS Demo Manager's video settings, update HLAE. Until then press OK on each box |
 | "New parser output differs from reviewed telemetry" | That demo was prepared with the old version. Label a different demo |
 
 Full guide: [docs/LABELER-SETUP.md](docs/LABELER-SETUP.md). Po polsku: [docs/LABELER-FRIEND-INSTRUCTIONS.txt](docs/LABELER-FRIEND-INSTRUCTIONS.txt).

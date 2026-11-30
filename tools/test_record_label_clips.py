@@ -13,6 +13,16 @@ import record_label_clips as recorder
 
 
 class RecorderTests(unittest.TestCase):
+    def test_too_long_cache_path_moves_to_a_short_folder_on_windows_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            deep = Path(temporary) / ('x' * 150)
+            with patch.dict(recorder.os.environ, {'LOCALAPPDATA': temporary}), patch('builtins.print'):
+                self.assertEqual(recorder.usable_cache(deep, limited=True),
+                                 (Path(temporary) / 'RoundReviewer' / 'label-recordings').resolve())
+                self.assertEqual(recorder.usable_cache(deep, limited=False), deep.resolve())
+                self.assertEqual(recorder.usable_cache(Path(temporary) / 'near', limited=True),
+                                 (Path(temporary) / 'near').resolve())
+
     def test_session_merges_contexts_launches_once_and_keeps_exact_cuts(self):
         self.exercise_session()
 

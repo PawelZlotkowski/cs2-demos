@@ -114,6 +114,12 @@ Stare reguły blokują nowe oceny do czasu przeliczenia, zachowując wcześniejs
 Uruchom recorder ponownie opcją 2. Sam git pull nie aktualizuje kontenera ani
 już uruchomionego procesu recordera.
 
+CS2 odtwarza demo od początku w normalnym tempie, na złym graczu, i klip nie powstaje?
+Folder labellera jest zbyt głęboko zagnieżdżony (ścieżka ponad 260 znaków). Zaktualizuj
+labeller albo przenieś folder w krótkie miejsce, np. C:\RoundReviewer.
+Okna błędu „AfxHookSource2” przy starcie CS2 oznaczają, że HLAE jest starsze niż CS2:
+zaktualizuj HLAE w ustawieniach wideo CS Demo Managera.
+
 Nie kasuj wolumenów Dockera. Git nie jest kopią Twoich dem ani notatek.
 Po błędzie zachowaj dokładny komunikat. Log nagrywania znajduje się w
 .local\portable-recorder.stderr.log. Szczegóły: docs\LABELER-SETUP.md.

@@ -26,6 +26,24 @@ class CaptureStartupError(RuntimeError):
     """The game launched without beginning any requested capture window."""
 
 
+# CS:DM's game plugin cannot open paths over Windows' 260 characters: with no actions file CS2 plays the
+# demo from its start in real time on the default camera and records nothing. 130 leaves room for
+# sessions\<lease>-retry1\<uuid>\sequence-N-tick-A-to-B.mp4 below the limit.
+MAX_CACHE_PATH = 130
+
+
+def usable_cache(cache, limited=os.name == 'nt'):
+    cache = cache.resolve()
+    if not limited or len(str(cache)) <= MAX_CACHE_PATH:
+        return cache
+    short = (Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'RoundReviewer' / 'label-recordings').resolve()
+    if len(str(short)) > MAX_CACHE_PATH:
+        raise SystemExit(f'The recording folder path is too long for CS2 ({len(str(cache))} characters). '
+                         'Move the labeller folder closer to the drive root, for example C:\\RoundReviewer.')
+    print(f'The labeller folder path is too long for CS2 recording; recordings use {short} instead.', flush=True)
+    return short
+
+
 @contextmanager
 def recorder_lock(cache):
     """An OS-owned lock is released even if Windows terminates the worker."""
@@ -438,7 +456,8 @@ def main():
     parser.add_argument('--session-size', type=int, default=128, help='Maximum clips per CS2 session (1-128).')
     parser.add_argument('--check', action='store_true', help='Check prerequisites without claiming work or opening CS2.')
     args = parser.parse_args()
-    with recorder_lock(args.cache.resolve()):
+    args.cache = usable_cache(args.cache)
+    with recorder_lock(args.cache):
         serve(args, parser)
 
 

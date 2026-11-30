@@ -154,6 +154,8 @@ The double-click launcher supplies a process-scoped PowerShell execution-policy 
 
 For explicit paths, `labeler.ps1 record` accepts `-PythonPath`, `-CsdmPath` and `-FfmpegPath`. Diagnostics are in `.local/portable-recorder.stdout.log` and `.local/portable-recorder.stderr.log`. The worker retains source capture files in `.local/label-recordings` for diagnosis.
 
+**Folder depth (found 30 November 2026).** CS Demo Manager's game plugin cannot open files whose full path exceeds Windows' 260 characters. From a deeply nested labeller folder the demo then plays from its start in real time on the default camera, nothing is recorded, and the worker reports "no capture window opened within 90 seconds"; the game log `game\bin\win64\csdm.log` says "JSON sequences file not found". When `.local\label-recordings` is longer than 130 characters the worker now records in `%LOCALAPPDATA%\RoundReviewer\label-recordings` instead and prints that folder. Error boxes titled "AfxHookSource2" at CS2 start mean HLAE is older than the installed CS2: update HLAE in CS Demo Manager's video settings.
+
 ## Configuration and image size
 
 `labeler.env.example` documents the settings. Copy it to `labeler.env` when using a source kit. The prebuilt kit already includes a clean configuration. Environment variables override file values. Keep `LABELER_PROJECT` stable to retain the same named volumes across folder moves and updates.
