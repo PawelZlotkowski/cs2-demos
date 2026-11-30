@@ -213,7 +213,12 @@ run_action() {
         if command -v open >/dev/null; then open "$url"
         elif command -v xdg-open >/dev/null; then xdg-open "$url" >/dev/null 2>&1; fi
       fi ;;
-    update) compose up -d --build --wait labeler ;;
+    update)
+      # A GitHub checkout fetches the newest labeller first; a kit or a branch with no upstream just rebuilds.
+      if [[ -e "$labeller_root/.git" ]] && git -C "$labeller_root" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+        git -C "$labeller_root" pull --ff-only || { echo 'Could not download the newest labeller from GitHub. Your notes are untouched.' >&2; return 1; }
+      fi
+      compose up -d --build --wait labeler ;;
     stop) compose stop labeler ;;
     status) compose --profile recording ps ;;
     database) database ;;

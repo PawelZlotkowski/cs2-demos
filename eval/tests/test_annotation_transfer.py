@@ -38,6 +38,10 @@ def test_roundtrip_idempotency_updates_and_local_edit_conflict(tmp_path):
     target = Store(tmp_path/'collector')
     exchange = tmp_path/'alice.json'
     export_notes(origin, exchange, 'alice')
+    # Every exported note names the detector rules it judged.
+    snapshot = origin.snapshot(DEMO, PLAYER)
+    assert json.loads(exchange.read_text('utf-8'))['snapshots'] == {
+        snapshot['id']: {'policy': snapshot['policy'].get('version'), 'version': snapshot.get('version')}}
     assert import_notes(target, exchange) == {'imported':1,'unchanged':0}
     assert import_notes(target, exchange) == {'imported':0,'unchanged':1}
     assert target.demos() == []  # No fake playable demos from a note-only import.

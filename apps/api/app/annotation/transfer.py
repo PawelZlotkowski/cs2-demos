@@ -65,8 +65,15 @@ def export_notes(store: Store, output: Path, labeller: str):
         for identity in identities:
             row = con.execute('SELECT metadata,provenance FROM demos WHERE id=?', (identity,)).fetchone()
             demos[identity] = {'metadata': json.loads(row['metadata']), 'provenance': json.loads(row['provenance'])}
+        # Which detector rules each note judged: a v1.0 note must not be scored against a later detector of the same name.
+        wanted = {entry['label']['snapshotId'] for entry in labels}
+        snapshots = {}
+        for row in con.execute('SELECT payload FROM snapshots UNION ALL SELECT payload FROM snapshot_history'):
+            value = json.loads(row[0])
+            if value['id'] in wanted:
+                snapshots[value['id']] = {'policy': (value.get('policy') or {}).get('version'), 'version': value.get('version')}
     payload = {'format': NOTE_FORMAT, 'origin': origin, 'labeller': labeller,
-               'exportedAt': now(), 'demos': demos, 'labels': labels}
+               'exportedAt': now(), 'demos': demos, 'snapshots': snapshots, 'labels': labels}
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.name + '.partial')
     try:

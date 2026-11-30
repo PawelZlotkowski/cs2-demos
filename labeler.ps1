@@ -248,7 +248,7 @@ function Get-ClipBatches {
     try {
         $output = Invoke-Compose -Arguments @('run', '--rm', '--no-deps', '-T', 'labeler', 'python', '-m', 'app.annotation.clip_export', 'list', '--json')
     } catch {
-        throw 'The labeller image does not include Export clips for web yet. Choose 5 (Update labeller from this folder), then try again.'
+        throw 'The labeller image does not include Export clips for web yet. Choose 5 (Update labeller), then try again.'
     }
     $line = @(($output | Out-String) -split '\r?\n' | Where-Object { $_.TrimStart().StartsWith('[') }) | Select-Object -Last 1
     if (!$line) { throw 'The labeller did not return its recording batches.' }
@@ -387,6 +387,28 @@ function Start-LabellerRecorder {
     Write-Output "Recorder started. Queue clips in the browser. Logs are in $runtime."
 }
 
+function Open-Labeller {
+    $url = Get-LabellerUrl
+    Write-Output "Labeller ready at $url"
+    if ($StartRecorder) { Start-LabellerRecorder }
+    if (!$NoBrowser) { Start-Process $url }
+}
+
+function Update-LabellerSource {
+    # A GitHub checkout fetches the newest labeller first, so a rebuild can never keep stale detectors.
+    # An extracted kit (no .git) or a branch without a GitHub upstream just rebuilds this folder.
+    if (!(Test-Path -LiteralPath (Join-Path $script:LabellerRoot '.git')) -or !(Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'  # git reports normal progress on stderr
+        & git -C $script:LabellerRoot rev-parse --abbrev-ref '@{u}' *> $null
+        if ($LASTEXITCODE -ne 0) { return }
+        & git -C $script:LabellerRoot pull --ff-only
+        $exitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($exitCode -ne 0) { throw 'Could not download the newest labeller from GitHub. Read the git message above; your notes are untouched.' }
+}
+
 function Invoke-LabellerAction([string]$Command, [string]$TransferFile = '', [string]$Reviewer = '') {
     Assert-DockerReady
     switch ($Command) {
@@ -394,12 +416,13 @@ function Invoke-LabellerAction([string]$Command, [string]$TransferFile = '', [st
             $bundled = Initialize-LabellerImage
             if ($bundled) { Invoke-Compose -Arguments @('up', '-d', '--wait', '--no-build', '--pull', 'never', 'labeler') }
             else { Invoke-Compose -Arguments @('up', '-d', '--wait', 'labeler') }
-            $url = Get-LabellerUrl
-            Write-Output "Labeller ready at $url"
-            if ($StartRecorder) { Start-LabellerRecorder }
-            if (!$NoBrowser) { Start-Process $url }
+            Open-Labeller
         }
-        'update' { Invoke-Compose -Arguments @('up', '-d', '--build', '--wait', 'labeler') }
+        'update' {
+            Update-LabellerSource
+            Invoke-Compose -Arguments @('up', '-d', '--build', '--wait', 'labeler')
+            Open-Labeller
+        }
         'stop' { Invoke-Compose -Arguments @('stop', 'labeler') }
         'status' { Invoke-Compose -Arguments @('--profile', 'recording', 'ps') }
         'record' { Start-LabellerRecorder }
@@ -417,7 +440,7 @@ function Show-LabellerMenu {
         Write-Host '2  Record queued clips'
         Write-Host '3  Status'
         Write-Host '4  Stop labeller'
-        Write-Host '5  Update labeller from this folder'
+        Write-Host '5  Update labeller (download the newest version and rebuild)'
         Write-Host '6  Export my notes'
         Write-Host '7  Import notes'
         Write-Host '8  Back up workspace'

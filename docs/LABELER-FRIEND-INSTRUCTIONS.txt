@@ -19,17 +19,32 @@ Uruchom Docker Desktop, zaloguj się do Steam, zainstaluj i uruchom raz CS2.
 Zainstaluj CS Demo Manager. W jego ustawieniach wideo zainstaluj HLAE oraz FFmpeg.
 Po instalacji programów otwórz nowy terminal, żeby odświeżyć PATH.
 
-Pobierz gałąź labellera, nie main. W PowerShell:
+Pobierz gałąź labellera, nie main. Jedno polecenie w PowerShell pobiera kod,
+buduje obraz Dockera i otwiera labeller w przeglądarce:
 
-git clone --branch codex/labeller-recording --single-branch https://github.com/PawelZlotkowski/cs2-demos.git RoundReviewer
-cd RoundReviewer
-powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update
+git clone --branch codex/labeller-recording --single-branch https://github.com/PawelZlotkowski/cs2-demos.git RoundReviewer; cd RoundReviewer; powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update
 
-Możesz też rozpakować całą paczkę źródłową otrzymaną od Pawła.
 Pierwsza instalacja buduje obraz Dockera i potrzebuje internetu.
-Wersja z poprawkami z 20 listopada pokazuje reviewSchemaVersion: 3 oraz
-policy.version: local-v1.1 pod http://127.0.0.1:8765/api/config.
-Jeżeli ich nie ma, masz starszy kod lub nieprzebudowany obraz.
+Aktualna wersja (30 listopada) pokazuje reviewSchemaVersion: 3 oraz
+policy.version: local-v1.3 pod http://127.0.0.1:8765/api/config.
+Jeżeli widzisz starszą wersję, aktualizacja się nie wykonała — powtórz ją.
+
+MASZ JUŻ LABELLER? AKTUALIZACJA Z 30 LISTOPADA
+
+Najpierw wyeksportuj notatki (opcja 6) i zrób kopię (opcja 8). Zatrzymaj recorder.
+- Masz folder z git clone: w tym folderze uruchom raz
+  git pull --ff-only; powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update -StartRecorder
+  Od teraz samo "labeler.ps1 update" (albo opcja 5 w menu) pobiera nowy kod z GitHuba.
+- Masz folder z paczki ZIP: wykonaj polecenie git clone powyżej w nowym folderze,
+  ale przed "labeler.ps1 update" skopiuj do niego swój stary plik labeler.env.
+  Dema i notatki zostają, bo leżą w wolumenach Dockera, nie w folderze.
+
+Co się zmieniło: reguły detektorów local-v1.3, poprawna numeracja rund (bez rundy
+nożowej i bez "rundy" w przerwie), klipy pokazują wszystkie zabójstwa akcji i ok. 3 s
+po końcu rundy. Dema przygotowanego przed aktualizacją nie da się przygotować ponownie
+w tym samym miejscu (zmieniły się numery rund) — stare notatki zostają, a nowe oceny
+rób na nowych demach. Przy każdym klipie wypełnij Footage check oraz
+"Was this moment worth selecting for coaching?".
 
 2. BAZA I NAGRYWANIE
 
@@ -91,9 +106,9 @@ Dema i klipy do wizualnej weryfikacji przekaż osobno, jeśli się na to umówic
 Przed aktualizacją wyeksportuj notatki i zrób kopię opcją 8 — Back up workspace.
 Zatrzymaj recorder po zakończeniu bieżącej sesji. W folderze projektu:
 
-git pull --ff-only
-powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update
+powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update -StartRecorder
 
+To polecenie pobiera nowy kod z GitHuba, przebudowuje obraz i uruchamia recorder.
 Odśwież przeglądarkę. Dla wcześniej analizowanych dem wybierz ponownie Prepare player.
 Stare reguły blokują nowe oceny do czasu przeliczenia, zachowując wcześniejsze notatki.
 Uruchom recorder ponownie opcją 2. Sam git pull nie aktualizuje kontenera ani

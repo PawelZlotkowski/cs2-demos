@@ -8,18 +8,33 @@ Use the **`codex/labeller-recording`** branch, not the older `main` application.
 This is the local Windows workflow for **your own demos**, with your choice of player.
 Git contains the program; demos, MP4s, database credentials and personal annotations stay on your PC.
 
+One command installs it, or brings an existing folder up to date, and opens the labeller in the browser:
+
 ```powershell
-git clone --branch codex/labeller-recording --single-branch https://github.com/PawelZlotkowski/cs2-demos.git RoundReviewer
-cd RoundReviewer
+# First time on this PC
+git clone --branch codex/labeller-recording --single-branch https://github.com/PawelZlotkowski/cs2-demos.git RoundReviewer; cd RoundReviewer; powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update
+
+# Every later time, from the RoundReviewer folder (or menu option 5)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\labeler.ps1 update
 ```
+
+`update` downloads the newest labeller from GitHub (`git pull --ff-only`), rebuilds the Docker image and opens the browser. Add `-StartRecorder` to start recording too.
+A folder cloned before 30 November 2026 has the old `update`, which does not download: run `git pull --ff-only` in it once first.
+If your labeller came as a ZIP, clone as above into a new folder and copy your old `labeler.env` into it before running `update`; it keeps the same Docker volumes, so your demos and notes stay.
 
 Install the recording prerequisites below before choosing **Record queued clips**.
 The Git checkout is a source kit, so the first Docker build needs internet access.
 You do not need a GPU model, an API key, a hosted account or the Studio frontend to label.
 Check `http://127.0.0.1:8765/api/config`: this revision reports `reviewSchemaVersion: 3`
-and detector policy `local-v1.1`. If those fields are absent, rebuild the updated source.
-The 20 November update is delivered on this branch. Keep the branch selected when updating an existing installation.
+and detector policy `local-v1.3`. If it shows an older policy, the update did not run: repeat it.
+
+### What changed on 30 November 2026
+
+- Detector rules are `local-v1.3` (trades at any distance, no "unused utility" after a traded death or utility used in the fight, no clutch after dying, team flash skips dead players).
+- Rounds are numbered as in the match: the knife round is dropped and the half-time marker is no longer a round.
+- Clips of trades, multi-kills and clutches show every kill, and a clip that ends the round runs about 3 s past it.
+- The notes export names the detector rules each note judged (`snapshots`).
+- A demo you prepared before this update cannot be prepared again in the same workspace, because its round numbers changed; the labeller says so and keeps your old notes. Label new demos, or use a second workspace (next section) to label an old demo again.
 
 ## Start a new annotation pass safely
 
@@ -31,8 +46,8 @@ Use a different `LABELER_PORT` if the old installation is still running. Stop th
 old recorder before starting the new one. Do not remove Docker volumes to reset labels.
 
 When updating an existing installation, export your notes and back up the workspace
-first. Stop the recorder after its current session, `git pull --ff-only`, run
-`labeler.ps1 update`, refresh the browser, and **Prepare player** again for existing
+first. Stop the recorder after its current session, run `labeler.ps1 update` (it
+downloads and rebuilds), refresh the browser, and **Prepare player** again for existing
 demos. Older detector snapshots cannot be reviewed until refreshed. Start the recorder
 again so it loads the new recording code; a running Python process cannot update itself.
 
@@ -62,7 +77,7 @@ If this PC already has a reachable database configured in CS Demo Manager, the l
 
 ### What is being evaluated
 
-This labeller proposes moments with the deterministic `local-v1.1` detectors.
+This labeller proposes moments with the deterministic `local-v1.3` detectors.
 It does not run a language model to select clips. The exported feedback can improve
 the detectors and subsequent model selection separately; it is not a model-quality score.
 
@@ -171,12 +186,10 @@ Git alone does not install those desktop recording dependencies. The first sourc
 build needs internet access for the pinned dependencies and local voice model.
 
 For a later source update, pause queued recordings and let the active session
-finish. Close the recorder (or restart Windows), pull the changes, then rebuild:
+finish. Close the recorder (or restart Windows), then download, rebuild and restart it:
 
 ```powershell
-git pull --ff-only
-.\labeler.ps1 update
-.\labeler.ps1 record
+.\labeler.ps1 update -StartRecorder
 ```
 
 An already running Python recorder keeps its loaded code until restarted. Keep
