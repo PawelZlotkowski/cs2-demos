@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-function element(){return {value:'',textContent:'',hidden:true,disabled:false,checked:false,children:[],append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(k,v){this[k]=v;},focus(){this.focused=true;},scrollIntoView(){}};}
+function element(){return {value:'',textContent:'',hidden:true,disabled:false,checked:false,children:[],append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(k,v){this[k]=v;},focus(){this.focused=true;},scrollIntoView(){},querySelectorAll(){return [];}};}
 const nodes=new Map();const $=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
 let requests=[],failConfirmation=false,holdSave=null,advances=0;
 const sandbox={console,$,setTimeout,clearTimeout,JSON,Promise,el:(tag,text,props={})=>Object.assign(element(),{tag,textContent:text},props),
