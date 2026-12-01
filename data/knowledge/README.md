@@ -10,8 +10,9 @@ See the [20 November research](../../docs/coach/DETECTION-QUALITY-RESEARCH-2026-
 
 ```
 data/knowledge/
-  de_mirage/     callouts, t-side, ct-side, utility, rotations
+  de_ancient/    callouts, t-side, ct-side, utility, rotations
   de_anubis/     same topics
+  de_mirage/     same topics (legacy: out of delivery scope, kept as regression evidence)
   general/       fundamentals (one section per detector topic)
   liquipedia/    fetched pages, CC BY-SA 3.0 (commit only after review, see below)
   SOURCES.md     every source with licence and attribution
@@ -23,26 +24,33 @@ Each file starts with flat front matter (not full YAML: `key: value` lines, no q
 
 ```markdown
 ---
-map: de_mirage        # de_mirage | de_anubis | all
+map: de_anubis        # de_ancient | de_anubis | de_mirage | all
 side: any             # T | CT | any
 topic: callouts
 source: own notes     # or Liquipedia: <page URL>
 license: CC-BY-4.0
 lang: en
-review: draft         # draft until a player has checked it in-game
+review: draft         # draft | source-reviewed | checked
 ---
 
-## Palace
+## A anchor
 
-Zones: Palace.
+Zones: A site, A main.
+Keywords: hold, defend, anchor, bronić, obrona, trzymać
 Three to six sentences about one idea...
+Sources: https://example.com/guide, https://example.com/other
 ```
 
 - The ingest reads `map`, `side`, `topic` and `source`; the other keys are for people and the content test.
 - Text before the first `##` is not indexed. `###` stays inside its passage. Keep a passage to one idea and under about 150 words.
-- The first line of a passage names its zones (`Zones: …`, exactly as in `apps/api/app/maps/zones/*.json`) or detectors (`Detectors: …`, the `Finding.detector` values). This helps BM25 match a finding to the right notes.
-- Write in English. The coach answers in en, pl or nl; bge-m3 embeddings are multilingual.
-- Passage ids (`K1`, `K2`, …) follow the sorted file path and heading order, with user `notes/` explicitly last. Appending user notes preserves curated passage ids; other additions/removals can still renumber them. Store citation snapshots per run before relying on long-lived references.
+- A passage may begin with routing lines, in this order, all optional:
+  - `Zones: …` (names exactly as in `apps/api/app/maps/zones/*.json`) or `Detectors: …` (the `Finding.detector` values). This helps BM25 match a finding to the right notes. `Zones:` stays visible to the model; `Detectors:` is hidden.
+  - `Keywords: …` English and Polish search words (inflected and slang forms welcome). Indexed with a higher weight than the body, never shown to the model.
+  - `Sources: …` as the last line: comma-separated URLs. Kept for people, not indexed (a URL containing "ancient" must not make a card match) and not shown to the model.
+- The index adds a header from the front matter (map, side, topic) to each passage, so a card need not name its map. Polish and slang query words are mapped to English terms in `apps/api/app/rag/aliases.py`; question words and map names are dropped from the search terms. A search with no map covers Ancient, Anubis and `all`, or the map the question names.
+- Write in English. The coach answers in English or Polish; the optional bge-m3 embeddings are multilingual.
+- `review` values in use: `draft` (written from general knowledge, not checked), `source-reviewed` (checked against the cited sources, gameplay validation pending), `checked` (a player has checked it in-game). Retrieval does not filter on it yet.
+- Passage ids are `K` plus five digits from a hash of the file path and heading (`K10000`–`K99999`), so adding or removing other passages does not change them; renaming a file or heading does, and the old id then stops resolving. Ids from the retired positional scheme (`K1`, `K2`, …) still resolve through the index's alias table.
 - The coach may quote a number only from a passage it cited, so check every number you write.
 - No exact grenade lineups: they change with patches and belong in-game.
 

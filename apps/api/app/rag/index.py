@@ -4,8 +4,11 @@ when a local embedding server is configured, fused by reciprocal rank.
 - Sparse: SQLite FTS5 (``bm25``), always on, no extra service.
 - Dense: optional. Set ``RR_EMBED_URL`` to an OpenAI-compatible
   ``/v1/embeddings`` endpoint (llama.cpp ``--embedding`` with bge-m3). Vectors
-  are stored as JSON and compared in Python; a few hundred passages do not
-  need sqlite-vec yet.
+  are stored as JSON and loaded once per build into a NumPy matrix; a few
+  hundred passages do not need sqlite-vec.
+- Query: English and Polish question words are dropped, a map name sets the map
+  scope and leaves the terms, Polish and slang words add English terms
+  (``aliases.py``). Title outweighs ``Keywords:`` outweighs the body.
 
 Re-index: ``python -m app.rag.index``. ``KnowledgeIndex.ensure()`` rebuilds
 automatically when the markdown files change.
@@ -22,10 +25,39 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from app.rag.ingest import ID_SCHEME, KNOWLEDGE_DIR, Passage, load_passages
+from app.rag.aliases import expand, fold
+from app.rag.ingest import ID_SCHEME, KNOWLEDGE_DIR, Passage, keywords, load_passages, search_text
+
+try:
+    import numpy as np
+except ImportError:  # the parser stack brings numpy; without it the dense leg loops in Python
+    np = None
 
 Embedder = Callable[[list[str]], list[list[float]]]
 RRF_K = 60
+CANDIDATES = 30
+# Bump when the indexed text or FTS columns change, so existing index files rebuild
+INDEX_VERSION = "fts-v2-sites"
+# bm25() weights per FTS column: id, title, keywords, text
+BM25_WEIGHTS = (0.0, 8.0, 4.0, 1.0)
+DELIVERY_MAPS = ("all", "de_ancient", "de_anubis")
+MAP_WORDS = {"ancient": "de_ancient", "anubis": "de_anubis", "mirage": "de_mirage"}
+STOP_WORDS = frozenset(
+    # English question words
+    "how what when where why which who whom whose do does did doing done i im me my mine we us our you your "
+    "he she it its they them their is are was were be been being am to the an on in at of for with from by as "
+    "into onto about should shall would could can cant will wont must might may need want get got make "
+    "play playing played best better good way ways tip tips some any this that these those there here "
+    "and or but if then than so not no yes just also very really please help me every always keep keeps getting"
+    # Polish question words and particles (folded, without diacritics)
+    " jak jaki jaka jakie co czy gdzie kiedy dlaczego czemu po ktory ktora ktore na w we z ze do i o od za "
+    "przy dla sie mam masz ma mozna moge mozesz powinienem powinnam trzeba jest sa byc mi mnie ja ty to ten "
+    "ta te tu tam tak nie juz lepiej dobrze najlepiej grac gram gra zeby aby oraz lub albo ale bo "
+    "robic zrobic robie zawsze ciagle jako"
+    .split()
+)
+CT_WORDS = frozenset({"hold", "defend", "anchor", "retake", "rotate", "rotation"})
+T_WORDS = frozenset({"entry", "execute", "take", "plant", "attack", "rush", "split"})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -34,8 +66,43 @@ CREATE TABLE IF NOT EXISTS passages (
     source TEXT, text TEXT, vector TEXT
 );
 CREATE TABLE IF NOT EXISTS aliases (old TEXT PRIMARY KEY, id TEXT NOT NULL);
-CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(id UNINDEXED, title, text, tokenize='porter unicode61');
+CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
+    id UNINDEXED, title, keywords, text, tokenize='porter unicode61 remove_diacritics 2'
+);
 """
+
+
+def _map_of(word: str) -> str | None:
+    """Map key for a folded word that names a map, Polish endings included ("anubisie", "ancienta")."""
+    word = word.removeprefix("de_")
+    return next((key for name, key in MAP_WORDS.items() if word.startswith(name)), None)
+
+
+def infer_map(query: str) -> str | None:
+    """The map a query names (``de_ancient``, ``de_anubis``, ``de_mirage``), or None."""
+    return next((m for m in map(_map_of, re.findall(r"\w+", fold(query))) if m), None)
+
+
+def _named_side(query: str) -> str | None:
+    """A side the player names outright: "jako CT", "as T", "on t side". A bare lower-case "t" is not one ("don't")."""
+    raw = re.findall(r"\w+", query)
+    low = [w.lower() for w in raw]
+    if {"ct", "cts"} & set(low):
+        return "CT"
+    for r, prev, nxt in zip(raw, ["", *low], [*low[1:], ""]):
+        if r == "T" or (r == "t" and (nxt.startswith("sid") or prev in ("jako", "as", "na", "on"))):
+            return "T"
+    return None
+
+
+def _side_hint(terms: list[str]) -> str | None:
+    ct, t = bool(CT_WORDS.intersection(terms)), bool(T_WORDS.intersection(terms))
+    return "CT" if ct and not t else "T" if t and not ct else None
+
+
+def infer_side(query: str) -> str | None:
+    """The side a question is about, from a named side or its verbs (hold/bronić -> CT, entry/wejść -> T)."""
+    return _named_side(query) or _side_hint(_query_terms(query))
 
 
 class KnowledgeIndex:
@@ -44,6 +111,8 @@ class KnowledgeIndex:
         self.knowledge_dir = knowledge_dir or KNOWLEDGE_DIR
         self.embedder = embedder
         self._lock = threading.Lock()
+        self._fp = ""
+        self._vectors: tuple[str, list[str], list[str], object] | None = None  # (fingerprint, ids, maps, matrix)
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -58,6 +127,7 @@ class KnowledgeIndex:
             h.update(path.read_bytes())
         h.update(b"dense" if self.embedder else b"sparse")
         h.update(ID_SCHEME.encode())
+        h.update(INDEX_VERSION.encode())
         return h.hexdigest()
 
     def ensure(self) -> None:
@@ -68,6 +138,7 @@ class KnowledgeIndex:
                 row = conn.execute("SELECT value FROM meta WHERE key = 'fingerprint'").fetchone()
             if not row or row[0] != fp:
                 self._build(fp)
+            self._fp = fp
 
     def evidence_version(self) -> str:
         """Fingerprint sources without rebuilding or invoking an embedding model."""
@@ -81,8 +152,9 @@ class KnowledgeIndex:
         passages = load_passages(self.knowledge_dir)
         vectors: list[list[float] | None] = [None] * len(passages)
         if self.embedder and passages:
-            vectors = list(self.embedder([f"{p.title}\n{p.text}" for p in passages]))
+            vectors = list(self.embedder([f"{p.title}\n{keywords(p.text)}\n{search_text(p)}" for p in passages]))
         with self._connect() as conn:
+            conn.execute("DROP TABLE IF EXISTS passages_fts")  # index files from before INDEX_VERSION fts-v2
             # Stored answers cite the ids they were given; keep each retired id pointing at the
             # same file and heading under its new id (e.g. old positional K108 -> K93458).
             new_ids = {(p.file, p.title): p.id for p in passages}
@@ -95,7 +167,7 @@ class KnowledgeIndex:
                 ],
             )
             conn.execute("DELETE FROM passages")
-            conn.execute("DELETE FROM passages_fts")
+            conn.execute("DELETE FROM cards_fts")
             conn.executemany(
                 "INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
@@ -104,13 +176,14 @@ class KnowledgeIndex:
                 ],
             )
             conn.executemany(
-                "INSERT INTO passages_fts (id, title, text) VALUES (?, ?, ?)",
-                [(p.id, p.title, p.text) for p in passages],
+                "INSERT INTO cards_fts (id, title, keywords, text) VALUES (?, ?, ?, ?)",
+                [(p.id, _site_tags(p.title, title=True), keywords(p.text), _site_tags(search_text(p))) for p in passages],
             )
             conn.execute(
                 "INSERT INTO meta VALUES ('fingerprint', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (fingerprint,),
             )
+        self._vectors = None
         return len(passages)
 
     def get(self, passage_id: str) -> Passage | None:
@@ -123,53 +196,102 @@ class KnowledgeIndex:
             ).fetchone()
         return Passage(*row) if row else None
 
-    def search(self, query: str, *, map_name: str | None = None, k: int = 4) -> list[Passage]:
+    def search(self, query: str, *, map_name: str | None = None, side: str | None = None, k: int = 4) -> list[Passage]:
+        """Best ``k`` passages. ``map_name`` None: the map the query names, else Ancient, Anubis and general.
+
+        ``side`` ("T"/"CT") ranks that side and ``any`` first and fills up from the other side;
+        without it, words such as hold/bronić or entry/wejście give a soft preference that never excludes.
+        """
         self.ensure()
-        maps = ("all", map_name) if map_name else None
-        sparse = self._sparse(query, maps, limit=20)
-        dense = self._dense(query, maps, limit=20) if self.embedder else []
+        side = side.upper() if side else None
+        map_name = map_name or infer_map(query)
+        maps = ("all", map_name) if map_name else DELIVERY_MAPS
+        terms = _query_terms(query)
+        sparse = self._sparse(terms, maps, limit=CANDIDATES)
+        # The dense leg embeds the player's own wording; bge-m3 is multilingual
+        dense = self._dense(query, maps, limit=CANDIDATES) if self.embedder else []
         scores: dict[str, float] = {}
         for ranking in (sparse, dense):
             for rank, pid in enumerate(ranking):
                 scores[pid] = scores.get(pid, 0.0) + 1.0 / (RRF_K + rank + 1)
-        best = sorted(scores, key=lambda pid: -scores[pid])[:k]
-        return [p for p in (self.get(pid) for pid in best) if p is not None]
+        if not scores:
+            return []
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT id, file, title, map, side, topic, source, text FROM passages WHERE id IN ({','.join('?' * len(scores))})",
+                list(scores),
+            ).fetchall()
+        found = {r[0]: Passage(*r) for r in rows}
+        hint = None if side else _named_side(query) or _side_hint(terms)
+        named = infer_map(query)
+        # shortcut: fixed soft factors (other side 0.8, general cards 0.9 when the question names a map);
+        # tune them once the EN/PL eval set exists
+        for pid, p in found.items():
+            if hint and p.side not in (hint, "any"):
+                scores[pid] *= 0.8
+            if named and p.map == "all":
+                scores[pid] *= 0.9
+        ranked = sorted(found.values(), key=lambda p: (side is not None and p.side not in (side, "any"), -scores[p.id]))
+        return ranked[:k]
 
-    def _sparse(self, query: str, maps: tuple[str, ...] | None, limit: int) -> list[str]:
-        words = re.findall(r"\w+", query.lower())
-        # Keep the site letters, so "A site retake" and "B site retake" differ; as "a" is mostly the
-        # article, the letter with the next word ("a site", "b main") is searched as a phrase too
-        terms = [t for t in words if len(t) > 1 or t in ("a", "b")]
-        terms += [f"{t} {n}" for t, n in zip(words, words[1:]) if t in ("a", "b")]
+    def _sparse(self, terms: list[str], maps: tuple[str, ...], limit: int) -> list[str]:
         if not terms:
             return []
         match = " OR ".join(f'"{t}"' for t in terms)
         sql = (
-            "SELECT f.id FROM passages_fts f JOIN passages p ON p.id = f.id "
-            "WHERE passages_fts MATCH ?"
+            "SELECT f.id FROM cards_fts f JOIN passages p ON p.id = f.id "
+            f"WHERE cards_fts MATCH ? AND p.map IN ({','.join('?' * len(maps))}) "
+            f"ORDER BY bm25(cards_fts, {', '.join(map(str, BM25_WEIGHTS))}) LIMIT ?"
         )
-        args: list[object] = [match]
-        if maps:
-            sql += f" AND p.map IN ({','.join('?' * len(maps))})"
-            args += list(maps)
-        sql += " ORDER BY bm25(passages_fts) LIMIT ?"
-        args.append(limit)
         with self._connect() as conn:
-            return [r[0] for r in conn.execute(sql, args).fetchall()]
+            return [r[0] for r in conn.execute(sql, [match, *maps, limit]).fetchall()]
 
-    def _dense(self, query: str, maps: tuple[str, ...] | None, limit: int) -> list[str]:
+    def _dense(self, query: str, maps: tuple[str, ...], limit: int) -> list[str]:
         assert self.embedder is not None
+        if self._vectors is None or self._vectors[0] != self._fp:
+            with self._connect() as conn:
+                rows = conn.execute("SELECT id, map, vector FROM passages WHERE vector IS NOT NULL").fetchall()
+            vecs = [json.loads(v) for _, _, v in rows]
+            if np is not None and vecs:
+                m = np.asarray(vecs, dtype=np.float32)
+                vecs = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+            self._vectors = (self._fp, [r[0] for r in rows], [r[1] for r in rows], vecs)
+        _, ids, card_maps, vecs = self._vectors
+        if not ids:
+            return []
         qv = self.embedder([query])[0]
-        sql = "SELECT id, vector FROM passages WHERE vector IS NOT NULL"
-        args: list[object] = []
-        if maps:
-            sql += f" AND map IN ({','.join('?' * len(maps))})"
-            args += list(maps)
-        with self._connect() as conn:
-            rows = conn.execute(sql, args).fetchall()
-        scored = [(pid, _cosine(qv, json.loads(v))) for pid, v in rows]
-        scored.sort(key=lambda x: -x[1])
-        return [pid for pid, _ in scored[:limit]]
+        if np is not None:
+            sims = (vecs @ np.asarray(qv, dtype=np.float32)).tolist()
+        else:
+            sims = [_cosine(qv, v) for v in vecs]
+        scored = sorted(((s, pid) for s, pid, m in zip(sims, ids, card_maps) if m in maps), key=lambda x: -x[0])
+        return [pid for _, pid in scored[:limit]]
+
+
+def _query_terms(query: str) -> list[str]:
+    """FTS terms: content words, map names dropped (they set the scope), Polish/slang aliases added."""
+    raw = re.findall(r"\w+", query)
+    words = [fold(w) for w in raw]
+    # Site letters become the "sitea"/"siteb" tokens the index adds after card site letters, so
+    # "A site retake" and "B site retake" differ and the article "a" matches nothing
+    # A lower-case "a" is the site only where it cannot be the article: before site/main, or as the last word
+    sites = [
+        f"site{w}" for r, w, n in zip(raw, words, [*words[1:], ""])
+        if r in ("A", "B", "b") or (r == "a" and n in ("site", "main", ""))
+    ]
+    content = [w for w in words if len(w) > 1 and w not in STOP_WORDS and not _map_of(w)]
+    terms = list(dict.fromkeys(content + sites))
+    return terms + [t for t in expand(content) if t not in terms]
+
+
+def _site_tags(text: str, title: bool = False) -> str:
+    """Add "sitea"/"siteb" after a capital site letter; a capital A that starts a body sentence is the article."""
+    return re.sub(
+        r"(^|[.!?]\s+)?\b([AB])\b",
+        lambda m: m[0] if m[1] is not None and not title else f"{m[0]} site{m[2].lower()}",
+        text,
+        flags=re.MULTILINE,
+    )
 
 
 def _cosine(a: list[float], b: list[float]) -> float:

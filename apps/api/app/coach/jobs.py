@@ -56,6 +56,9 @@ from app.coach.verify import (
     verify_text,
 )
 from app.core.config import settings
+from app.rag.aliases import fold
+from app.rag.index import default_index, infer_map, infer_side
+from app.rag.ingest import shown_text
 from app.models.contracts import (
     AskRequest,
     CoachAskRequest,
@@ -100,6 +103,31 @@ EXPLAIN_TOOLS = {
 
 # A Studio question belongs to one round: these tools see only that round (it is bound, not chosen)
 ROUND_TOOLS = {"get_finding", "list_findings", "get_round_stats", "get_round_timeline", "get_player_state", "search_knowledge"}
+
+# Knowledge cards searched by the app before an Ask run: live models often answer without calling
+# search_knowledge. About 230 tokens a card; 4 in a round-bound Ask, whose round data is larger.
+KNOWLEDGE_K = 5
+KNOWLEDGE_K_ROUND = 4
+KNOWLEDGE_HEADER = "Knowledge cards for the question (cite each piece of advice as [K..]):"
+# How-to answers that cite a card may be longer than match answers
+HOWTO_SENTENCES = 8
+# A how-to question ("how do I hold B?", "jak wejść na A?") asks how to play, not about the open round.
+# shortcut: word cues in English and Polish (folded); upgrade to a model call if real questions slip through.
+HOWTO_CUE_RE = re.compile(
+    r"\b(how (do|to|should|can|much|many)|what (should|do) (i|we) (do|buy|throw|use)|what (is|are|does)\b|"
+    r"where (do|should) (i|we)|when (do|should) (i|we)|which|"
+    r"jak|co (robic|kupic|kupowac|rzucic|rzucac)|gdzie|kiedy|ile|czym jest|co to|ktor[yae])\b"
+)
+MATCH_REF_RE = re.compile(
+    r"\b(this|that|here|there|did|was|were|have|wrong|mistake|moment|clip|situation|played|round \d+|f\d+|"
+    r"tej|tym|tutaj|tu|wtedy|tamtej|zle|blad|bledy|moment|klip|rundzie \d+|t[ea] runde|rozegrac|sytuacj\w*|"
+    r"zginal\w*|zginel\w*|zrobil\w*|mogl\w*|powinien\w* byl\w*|przegral\w*)\b"
+)
+
+
+def is_howto(question: str) -> bool:
+    q = fold(question)
+    return bool(HOWTO_CUE_RE.search(q)) and not MATCH_REF_RE.search(q)
 
 
 def run_sync(coro: Awaitable[T]) -> T:
@@ -483,6 +511,9 @@ class CoachJobs:
         if req.moment_id:
             moment = next((m for m in a.moments(match_id, player_id) if m.id == req.moment_id), None)
         round_no = req.round or (moment.round if moment else None)
+        if is_howto(req.question):
+            # Live Gemma refused how-to questions when a round was open ("this round only"); answer them unbound
+            moment, round_no = None, None
         all_findings = a.findings(match_id, player_id)
         in_view = (
             [f for f in all_findings if f.id in moment.finding_ids]
@@ -534,6 +565,13 @@ class CoachJobs:
             bound["round"] = round_no
             lines.append(f"Answer about round {round_no} only; your tools can only see this round.")
             lines += _round_data(match_id, player_id, round_no, relevant[0].t if relevant else req.t)
+        # The question's own wording wins over the round's side: a T-side player may ask how to hold a site
+        side = None if infer_side(req.question) else next(
+            (s.side.value for s in a.round_stats(match_id, player_id) if s.round == round_no and s.side), None
+        )
+        # A map the question names wins over the match's map ("how do I hold B on Anubis" from an Ancient match)
+        map_name = infer_map(req.question) or infer_map(self._map(match_id))
+        lines += _knowledge_cards(req.question, map_name, side, KNOWLEDGE_K_ROUND if round_no is not None else KNOWLEDGE_K)
         lines += ["", f"Question: {req.question}", f"Answer in {LANGUAGE_NAMES[req.language]}."]
         system = prompt.render(language=LANGUAGE_NAMES[req.language], language_notes=LANGUAGE_NOTES[req.language])
         return await self._answer(
@@ -547,6 +585,7 @@ class CoachJobs:
             ctx=self._verify_context(match_id, player_id, extra, round_no),
             lang=req.language,
             max_sentences=5,
+            howto_sentences=HOWTO_SENTENCES,
             require_citation=False,
             fallback=fallback,
             record=record,
@@ -582,6 +621,8 @@ class CoachJobs:
 
         lines = [
             f"Coached player: {player_id}. Their analysed matches are listed by list_matches.",
+            # No current match: the map comes from the question's wording, the side from its words
+            *_knowledge_cards(req.question, None, None, KNOWLEDGE_K),
             "",
             f"Question: {req.question}",
             f"Answer in {LANGUAGE_NAMES[req.language]}.",
@@ -595,6 +636,7 @@ class CoachJobs:
             ctx=ctx,
             lang=req.language,
             max_sentences=4,
+            howto_sentences=HOWTO_SENTENCES,
             require_citation=False,
             fallback=fallback,
             record=record,
@@ -689,6 +731,7 @@ class CoachJobs:
         on_step: StepCallback | None = None,
         cite_candidates: list[str] | None = None,
         allow_tools: set[str] | None = None,
+        howto_sentences: int | None = None,
     ) -> AskOutcome:
         cite_candidates = cite_candidates or []
         allow_tools = allow_tools or EXPLAIN_TOOLS
@@ -712,13 +755,15 @@ class CoachJobs:
                         on_step=on_step,
                     )
                     runs.append(run)
-                    # Passages the model looked up may be cited as [K..]
+                    # Passages the model looked up, or the app put in the question, may be cited as [K..]
                     ctx.knowledge.update(knowledge_in(run.messages))
                     # History counts (owner decision, 26 Sep) and match totals may be quoted
                     ctx.summary_numbers.update(summary_numbers_in(run.messages))
                     text = autocite(run.text, ctx, cite_candidates)
+                    howto = howto_sentences and any(c.startswith("K") for c in citations_in(text))
                     check = verify_text(
-                        text, ctx, lang, require_citation=require_citation, max_sentences=max_sentences
+                        text, ctx, lang, require_citation=require_citation,
+                        max_sentences=howto_sentences if howto else max_sentences,
                     )
                     errors = check.errors
                     if check.ok:
@@ -784,9 +829,18 @@ def git_sha() -> str | None:
 
 
 def knowledge_in(messages: list[dict[str, Any]]) -> dict[str, str]:
-    """``search_knowledge`` passages returned in a run: id -> text."""
+    """``search_knowledge`` passages returned in a run, and the cards the app put in the question: id -> text."""
     found: dict[str, str] = {}
     for m in messages:
+        if m.get("role") == "user" and KNOWLEDGE_HEADER in (m.get("content") or ""):
+            for line in m["content"].splitlines():
+                if line.startswith('{"id":"K'):
+                    try:
+                        card = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    found[card["id"]] = str(card.get("text") or "")
+            continue
         if m.get("role") != "tool" or '"passages"' not in (m.get("content") or ""):
             continue
         try:
@@ -875,6 +929,18 @@ def _round_data(match_id: str, player_id: str, round_no: int, t: float | None) -
     rows = [(label, TOOLS[name](**args)) for label, name, args in calls]
     rows = [f"{label}: {to_json(out)}" for label, out in rows if "error" not in out]
     return ["Round data (already looked up for you):", *rows] if rows else []
+
+
+def _knowledge_cards(question: str, map_name: str | None, side: str | None, k: int) -> list[str]:
+    """The knowledge cards for a question, searched before the model runs, one JSON line each
+    (``knowledge_in`` reads them back, so they are citable and traced like tool results)."""
+    cards = default_index().search(question, map_name=map_name, side=side, k=k)
+    rows = [
+        json.dumps({"id": p.id, "map": p.map, "side": p.side, "title": p.title, "text": shown_text(p.text)},
+                   ensure_ascii=False, separators=(",", ":"))
+        for p in cards
+    ]
+    return ["", KNOWLEDGE_HEADER, *rows] if rows else ["", "Knowledge cards for the question: none found."]
 
 
 def _finding_json(f: Finding) -> str:

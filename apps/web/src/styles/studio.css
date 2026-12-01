@@ -2130,6 +2130,7 @@ kbd {
   color: var(--text-2);
   font-size: var(--fs-15);
   line-height: var(--lh-prose);
+  white-space: pre-line; /* how-to answers come as numbered lines */
 }
 
 /* Ink, not the mistake red: red only ever means a player's mistake. */

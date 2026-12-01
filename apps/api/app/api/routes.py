@@ -46,6 +46,7 @@ from app.processing.moment_clips import list_moment_clips, moment_clip_file, mom
 from app.processing.video_clips import clip_file, find_clip, get_or_init_manifest
 from app.coach.tools import player_match_refs
 from app.coach.evidence import answer_evidence_version
+from app.coach.jobs import is_howto
 from app.repositories.matches import repo
 from app.services.coach import coach_service
 
@@ -529,7 +530,12 @@ def _ask_stream(run, label: str, extra=None, *, job: AskJob) -> StreamingRespons
                 if slot.started_at and slot.started_at - slot.created_at > 1:
                     await on_step({"tool": "queue", "ms": int((slot.started_at - slot.created_at) * 1000), "error": None})
                 outcome = await run(on_step)
-            if job.evidence_version != answer_evidence_version(job.match_id, job.player_id):
+            # An answer that cites only knowledge cards (a how-to answer) does not depend on match evidence;
+            # without this a match being analysed in the background threw away every Coach page answer.
+            match_free = all(c.startswith("K") for c in outcome.citations) and (
+                bool(outcome.citations) or is_howto(job.question)
+            )
+            if not match_free and job.evidence_version != answer_evidence_version(job.match_id, job.player_id):
                 await queue.put(_sse('error', {'detail': 'The analysis changed while answering. Reload the review and ask again.'}))
                 return
             message_id = None

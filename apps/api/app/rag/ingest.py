@@ -6,7 +6,7 @@ the front matter, not the folder, sets the map.
 Each file starts with a small front matter block::
 
     ---
-    map: de_mirage        # de_mirage | de_anubis | all
+    map: de_ancient       # de_ancient | de_anubis | de_mirage | all
     side: any             # T | CT | any
     topic: rotations
     source: own notes     # or "Liquipedia: <page>" (CC BY-SA 3.0)
@@ -36,11 +36,30 @@ ID_FIRST, ID_SPAN = 10000, 90000
 # Bump when the id scheme changes so ``KnowledgeIndex`` rebuilds with the new ids
 ID_SCHEME = "hash-v1"
 DETECTORS_LINE_RE = re.compile(r"^Detectors:.*(?:\n|$)", re.MULTILINE)
+KEYWORDS_LINE_RE = re.compile(r"^Keywords:(.*)(?:\n|$)", re.MULTILINE)
+SOURCES_LINE_RE = re.compile(r"^Sources:.*(?:\n|$)", re.MULTILINE)
+MAP_LABELS = {"de_ancient": "Ancient", "de_anubis": "Anubis", "de_mirage": "Mirage", "all": "General"}
+SIDE_WORDS = {"CT": " · CT side, defending: hold, defend", "T": " · T side, attacking: entry, execute"}
 
 
 def shown_text(text: str) -> str:
-    """Passage text for people and the model: without the ``Detectors:`` routing line."""
-    return DETECTORS_LINE_RE.sub("", text).strip()
+    """Passage text for people and the model: without the ``Detectors:``, ``Keywords:`` and ``Sources:`` lines."""
+    for line_re in (DETECTORS_LINE_RE, KEYWORDS_LINE_RE, SOURCES_LINE_RE):
+        text = line_re.sub("", text)
+    return text.strip()
+
+
+def keywords(text: str) -> str:
+    """The ``Keywords:`` line's words (English and Polish search terms), or ''."""
+    return " ".join(m.strip() for m in KEYWORDS_LINE_RE.findall(text))
+
+
+def search_text(p: Passage) -> str:
+    """Indexed body: a header from the front matter, then the text without Keywords and Sources (URLs must not match)."""
+    # Side in words, so "hold A site" reaches a CT card whose body never says "hold"
+    side = SIDE_WORDS.get(p.side, "")
+    body = SOURCES_LINE_RE.sub("", KEYWORDS_LINE_RE.sub("", p.text)).strip()
+    return f"{MAP_LABELS.get(p.map, p.map)}{side} · {p.topic}\n{body}"
 
 
 @dataclass(frozen=True)

@@ -295,6 +295,21 @@ def test_ask_rejects_answer_if_analysis_changes_while_it_runs(people, monkeypatc
     assert 'event: answer' not in response.text
 
 
+def test_how_to_answer_survives_an_analysis_running_in_the_background(people, monkeypatch):
+    from app.coach.jobs import AskOutcome
+    mid, pid, _admin, alice, *_ = people
+    versions = iter(['before-reanalysis', 'after-reanalysis'])
+    monkeypatch.setattr('app.api.routes.answer_evidence_version', lambda *args: next(versions, 'later'))
+
+    class Jobs:
+        async def ask(self, *args, **kwargs):
+            return AskOutcome('Crossfire Ramp from two angles [K12345].', ['K12345'], 'agent')
+
+    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'How do I hold B site?'})
+    assert 'event: answer' in response.text and 'analysis changed' not in response.text
+
+
 def test_ask_history_is_bound_to_knowledge_sources_too(people, monkeypatch, tmp_path):
     from app.rag.index import KnowledgeIndex
     mid, pid, _admin, alice, *_ = people

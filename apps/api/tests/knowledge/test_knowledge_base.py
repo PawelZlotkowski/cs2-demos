@@ -52,7 +52,7 @@ def test_files_exist() -> None:
 def test_frontmatter_and_sections(path: Path) -> None:
     meta, sections = _parse(path)
     assert REQUIRED_KEYS <= meta.keys(), f"missing keys: {REQUIRED_KEYS - meta.keys()}"
-    assert meta["map"] in {"de_mirage", "de_anubis", "all"}
+    assert meta["map"] in {"de_ancient", "de_anubis", "de_mirage", "all"}
     assert meta["side"] in {"T", "CT", "any"}
     assert meta["lang"] in {"en", "pl", "nl"}
     assert sections, "no ## sections"
@@ -67,7 +67,7 @@ def test_frontmatter_and_sections(path: Path) -> None:
         assert sum(len(b.split()) for _, b in sections) >= 50, "almost empty Liquipedia page"
 
 
-@pytest.mark.parametrize("map_key", ["de_mirage", "de_anubis"])
+@pytest.mark.parametrize("map_key", ["de_ancient", "de_anubis", "de_mirage"])
 def test_map_sections_and_zone_names(map_key: str) -> None:
     zones = _zone_names(map_key)
     total = 0
