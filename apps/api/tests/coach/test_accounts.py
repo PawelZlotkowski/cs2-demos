@@ -295,6 +295,103 @@ def test_ask_rejects_answer_if_analysis_changes_while_it_runs(people, monkeypatc
     assert 'event: answer' not in response.text
 
 
+def test_how_to_answer_survives_an_analysis_running_in_the_background(people, monkeypatch):
+    from app.coach.jobs import AskOutcome
+    mid, pid, _admin, alice, *_ = people
+    versions = iter(['before-reanalysis', 'after-reanalysis'])
+    monkeypatch.setattr('app.api.routes.answer_evidence_version', lambda *args: next(versions, 'later'))
+
+    class Jobs:
+        async def ask(self, *args, **kwargs):
+            return AskOutcome('Crossfire Ramp from two angles [K12345].', ['K12345'], 'agent')
+
+    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'How do I hold B site?'})
+    assert 'event: answer' in response.text and 'analysis changed' not in response.text
+
+
+def test_coach_page_history_maps_its_match_refs(people, monkeypatch):
+    from app.coach.jobs import AskOutcome
+    mid, pid, _admin, alice, *_ = people
+
+    class Jobs:
+        async def ask_across(self, *args, **kwargs):
+            return AskOutcome('You die early on A [M1:F1].', ['M1:F1'], 'agent')
+
+    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    assert 'event: answer' in alice.post(f'/players/{pid}/ask', json={'question': 'Where do I die?'}).text
+    [row] = alice.get(f'/players/{pid}/ask-history').json()
+    assert row['matches'] == {'M1': mid}
+
+
+def test_a_stopped_question_frees_the_ask_and_is_not_saved(monkeypatch):
+    """Stop then ask again: the next question queues behind the abandoned one instead of a 429."""
+    from types import SimpleNamespace
+
+    from app.api import routes
+    from app.coach.jobs import AskOutcome
+
+    saved: list[str] = []
+    monkeypatch.setattr(routes, "users", lambda: SimpleNamespace(add_ask=lambda _u, _m, _p, q, *a, **k: saved.append(q)))
+    monkeypatch.setattr(routes, "answer_evidence_version", lambda *args: "v")
+
+    class Client:
+        def __init__(self, gone: bool) -> None:
+            self.gone = gone
+
+        async def is_disconnected(self) -> bool:
+            return self.gone
+
+    def job(question: str) -> routes.AskJob:
+        return routes.AskJob("ask_across", {"id": "u-stop"}, None, "p1", question, "en", "v")
+
+    async def scenario() -> None:
+        model_busy = asyncio.Event()
+
+        async def slow(on_step):
+            await on_step({"tool": "player_history", "ms": 1, "error": None})
+            await model_busy.wait()  # the model call in flight
+            await on_step({"tool": "search_knowledge", "ms": 1, "error": None})
+            return AskOutcome("Never sent [K1].", ["K1"], "agent")
+
+        async def quick(on_step):
+            return AskOutcome("Second answer [K1].", ["K1"], "agent")
+
+        first = routes._ask_stream(slow, "t", job=job("first"), request=Client(gone=True)).body_iterator
+        assert "event: step" in await first.__anext__()
+        await first.aclose()  # the browser stopped the fetch
+        assert not gpu.has_ask("u-stop")
+
+        second = routes._ask_stream(quick, "t", job=job("second"), request=Client(gone=False)).body_iterator
+        answer = asyncio.ensure_future(second.__anext__())
+        await asyncio.sleep(0.4)
+        assert not answer.done()  # queued behind the abandoned job, which still holds the GPU
+        model_busy.set()
+        assert "Second answer" in await asyncio.wait_for(answer, 5)
+        await second.aclose()
+
+    asyncio.run(scenario())
+    assert saved == ["second"]
+    assert not gpu.snapshot()["running"]
+
+
+def test_a_slow_answer_keeps_its_stream_alive(people, monkeypatch):
+    import asyncio
+
+    from app.coach.jobs import AskOutcome
+    mid, pid, _admin, alice, *_ = people
+    monkeypatch.setattr('app.api.routes.ASK_HEARTBEAT_S', 1)
+
+    class Jobs:
+        async def ask(self, *args, **kwargs):
+            await asyncio.sleep(2.5)
+            return AskOutcome('Crossfire Ramp from two angles [K12345].', ['K12345'], 'agent')
+
+    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'How do I hold B site?'})
+    assert ': keep-alive' in response.text and 'event: answer' in response.text
+
+
 def test_ask_history_is_bound_to_knowledge_sources_too(people, monkeypatch, tmp_path):
     from app.rag.index import KnowledgeIndex
     mid, pid, _admin, alice, *_ = people

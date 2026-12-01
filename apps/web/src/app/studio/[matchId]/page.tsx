@@ -39,6 +39,7 @@ import {
   activeUtility,
   aspectBox,
   buildTracks,
+  fightBounds,
   roundBounds,
   type Box,
 } from "@/lib/replay/camera";
@@ -68,6 +69,7 @@ import { TeamHud } from "@/components/replay/TeamHud";
 import { EvidenceTiles } from "@/components/review/EvidenceTiles";
 import { ReplayTimeline } from "@/components/replay/ReplayTimeline";
 import { CoachExplanation } from "@/components/coach/CoachExplanation";
+import { CoachText } from "@/components/coach/CoachText";
 import { CoachPanel } from "@/components/coach/CoachPanel";
 import { NotFound, isNotFound } from "@/components/NotFound";
 import { RoundStrip } from "@/components/review/RoundStrip";
@@ -126,6 +128,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const [roundId, setRoundId] = useState<string | null>(null);
   const [replay, setReplay] = useState<RoundReplay | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false); // the match load answered 404
   const [matchAttempt, setMatchAttempt] = useState(0);
   const [roundAttempt, setRoundAttempt] = useState(0);
   const [analysisFailed, setAnalysisFailed] = useState(false);
@@ -152,6 +155,14 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const pendingFinding = useRef<string | null>(null);
   const [whole, setWhole] = useState(false);
   const [asking, setAsking] = useState(false);
+  /** The Ask turn whose finding or moment citation moved the sheet to Analysis; offers the way back. */
+  const [answerBack, setAnswerBack] = useState<number | null>(null);
+  /** The viewer opens Ask themselves: the newest turn shows and the way back is no longer needed. */
+  const openAsk = () => {
+    setAsking(true);
+    setExtraTab(null);
+    setAnswerBack(null);
+  };
   // The Round and Notes tabs (doc 29 R04, R08) take the panel's place; the ask bar stays under them
   const [extraTab, setExtraTab] = useState<"round" | "notes" | null>(null);
   const [analysis, setAnalysis] = useState<PlayerAnalysisView | null>(null);
@@ -185,6 +196,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
     setAnalysisFailed(false);
     setMatch(null);
     setLoadError(null);
+    setGone(false);
     setRounds([]);
     setRoundId(null);
     setReplay(null);
@@ -258,7 +270,10 @@ function StudioMatch({ matchId }: { matchId: string }) {
         } else if (rs.length) setRoundId(rs[0].id);
 
       } catch (e) {
-        if (!cancelled) setLoadError(e instanceof Error ? e.message : "Failed to load.");
+        if (!cancelled) {
+          setLoadError(e instanceof Error ? e.message : "Failed to load.");
+          setGone(isNotFound(e));
+        }
       } finally {
         if (!cancelled) setLoadingMatch(false);
       }
@@ -425,7 +440,8 @@ function StudioMatch({ matchId }: { matchId: string }) {
     return [...coach, ...laneMarks(events, lookup, focus)];
   }, [roundFindings, momentLeads, events, lookup, focus]);
   const moments = analysis?.moments ?? [];
-  const activeMoment = moments.find((m) => m.id === momentId && m.round === roundNumber);
+  // Follows the selected round, not the loaded replay, so a cross-round jump shows the new moment while it loads
+  const activeMoment = moments.find((m) => m.id === momentId && m.round === rounds.find((r) => r.id === roundId)?.number);
   const analysedName = analysis ? (lookup(analysis.playerId)?.name ?? "the selected player") : "";
   const povClip = useMemo(() => {
     const here = povClips.filter((c) => c.round === roundNumber);
@@ -586,15 +602,33 @@ function StudioMatch({ matchId }: { matchId: string }) {
     return () => observer.disconnect();
   }, [stage]);
 
-  // ---- Radar camera: round area by default, whole map on toggle; 320ms viewBox tween ----
+  // ---- Radar camera: the moment's fight or the round area by default, whole map on toggle; 320ms viewBox tween ----
 
   const radarSize = mapMeta?.radarSize ?? 1024;
   // Under a clip the radar is a square inset, so frame it square instead of the stage's shape
   const aspect = povMain ? 1 : stageSize.w / Math.max(stageSize.h, 1);
+  // An open moment frames its fight; only once its round's replay is the one loaded
+  const fightMoment = activeMoment && !review && activeMoment.round === roundNumber ? activeMoment : null;
   const target = useMemo<Box>(() => {
-    const area = whole ? null : roundBounds(tracks, 100);
+    let fight: Box | null = null;
+    if (!whole && fightMoment && analysis) {
+      // The coached player, the others its findings name, and both sides of their kills from 3 s before
+      const me = lookup(analysis.playerId)?.id ?? analysis.playerId;
+      const t0 = fightMoment.t0 - 3;
+      const ids = new Set([me]);
+      for (const fid of fightMoment.findingIds) {
+        for (const id of findingsById.get(fid)?.otherIds ?? []) ids.add(lookup(id)?.id ?? id);
+      }
+      for (const e of events) {
+        if (e.type !== "kill" || e.t < t0 || e.t > fightMoment.t1) continue;
+        const pair = [lookup(e.actorId)?.id, lookup(e.victimId)?.id];
+        if (pair.includes(me)) for (const id of pair) if (id) ids.add(id);
+      }
+      fight = fightBounds(tracks, ids, t0, fightMoment.t1);
+    }
+    const area = whole ? null : (fight ?? roundBounds(tracks, 100));
     return aspectBox(area ?? { x: 0, y: 0, w: radarSize, h: radarSize }, aspect);
-  }, [whole, tracks, radarSize, aspect]);
+  }, [whole, fightMoment, analysis, lookup, findingsById, events, tracks, radarSize, aspect]);
 
   const [viewBox, setViewBox] = useState<Box>(target);
   const vbRef = useRef(viewBox);
@@ -632,21 +666,12 @@ function StudioMatch({ matchId }: { matchId: string }) {
 
   // ---- Actions ----
 
-  const selectRound = useCallback(
-    (id: string) => {
-      animateCam.current = !viaKey.current;
-      setReview(null);
-      setMomentId(null);
-      setSelectedEventId(null);
-      pendingFinding.current = null;
-      pendingSeek.current = null;
-      setRoundId(id);
-    },
-    [],
-  );
+  /** "Play this moment": the clock time where its playback stops by itself; dropped by any other seek or pause. */
+  const stopAt = useRef<number | null>(null);
 
   const seekTo = useCallback(
     (t: number, eventId?: string) => {
+      stopAt.current = null;
       clock.seek(t);
       setSelectedEventId(eventId ?? null);
       setReview(null);
@@ -663,9 +688,12 @@ function StudioMatch({ matchId }: { matchId: string }) {
       setReview(null);
       setMomentId(m.id);
       const lead = m.findingIds[0] ?? null;
+      // Set at once on both paths, so the header never keeps the previous round's finding while a round loads
+      setSelectedEventId(lead);
       if (target.id === roundId && replay) {
+        // The camera moves to this moment's fight
+        animateCam.current = !viaKey.current;
         clock.seek(m.t0);
-        setSelectedEventId(lead);
       } else {
         animateCam.current = !viaKey.current;
         pendingSeek.current = m.t0;
@@ -677,6 +705,26 @@ function StudioMatch({ matchId }: { matchId: string }) {
     [rounds, roundId, replay, clock.pause, clock.seek],
   );
 
+  const selectRound = useCallback(
+    (id: string) => {
+      // A round with a picked moment opens its first moment, whose explanation is already prepared
+      const number = rounds.find((r) => r.id === id)?.number;
+      const first = moments.find((m) => m.round === number);
+      if (first) {
+        selectMoment(first);
+        return;
+      }
+      animateCam.current = !viaKey.current;
+      setReview(null);
+      setMomentId(null);
+      setSelectedEventId(null);
+      pendingFinding.current = null;
+      pendingSeek.current = null;
+      setRoundId(id);
+    },
+    [rounds, moments, selectMoment],
+  );
+
   const seekFinding = useCallback(
     (f: Finding) => {
       const target = rounds.find((r) => r.number === f.round);
@@ -685,13 +733,15 @@ function StudioMatch({ matchId }: { matchId: string }) {
       setReview(null);
       const seekTime = Math.max(0,f.t - 3);
       const moment = moments.find((m) => m.round === f.round && m.findingIds.includes(f.id));
-      setMomentId(moment?.id ?? null);
+      // A finding in this round outside every moment keeps the moment being read
+      if (moment || target.id !== roundId) setMomentId(moment?.id ?? null);
       if (target.id === roundId && replay) {
         seekTo(seekTime, f.id);
       } else {
         animateCam.current = !viaKey.current;
         pendingSeek.current = seekTime;
         pendingFinding.current = f.id;
+        setSelectedEventId(f.id);
         setRoundId(target.id);
       }
     },
@@ -757,6 +807,24 @@ function StudioMatch({ matchId }: { matchId: string }) {
     clock.toggle();
   };
 
+  /** Watch the active moment from its start; playback stops by itself at its end. */
+  const playMoment = () => {
+    if (!activeMoment || review || !replay || loadingReplay) return;
+    clock.seek(activeMoment.t0);
+    stopAt.current = activeMoment.t1;
+    clock.play();
+  };
+  useEffect(() => {
+    if (stopAt.current == null) return;
+    // A pause (Space, scrubbing, picking something else) drops the stop
+    if (!clock.playing) stopAt.current = null;
+    else if (clock.t >= stopAt.current) {
+      stopAt.current = null;
+      clock.pause();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clock.t, clock.playing]);
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void stage?.requestFullscreen?.();
@@ -788,9 +856,11 @@ function StudioMatch({ matchId }: { matchId: string }) {
         togglePlay();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
+        stopAt.current = null;
         clock.seekBy(e.shiftKey ? -5 : -1);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
+        stopAt.current = null;
         clock.seekBy(e.shiftKey ? 5 : 1);
       } else if (e.key === ",") {
         e.preventDefault();
@@ -804,8 +874,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
         stepRound(1);
       } else if (e.key === "/") {
         e.preventDefault();
-        setAsking(true);
-        setExtraTab(null);
+        openAsk();
         if (!panelOn) setPanelOn(true);
         setCtxOpen(window.matchMedia("(max-width: 1180px)").matches);
         window.setTimeout(() => askRef.current?.focus(), 0);
@@ -817,6 +886,8 @@ function StudioMatch({ matchId }: { matchId: string }) {
         else if (activeMoment) setReview("wrapup");
       } else if (e.key.toLowerCase() === "l") {
         setLens((visible) => !visible);
+      } else if (e.key.toLowerCase() === "m") {
+        playMoment();
       } else if (e.key === "v" || e.key === "V") {
         e.preventDefault();
         setMode(stageMode === "radar" ? "gameplay" : "radar");
@@ -954,6 +1025,10 @@ function StudioMatch({ matchId }: { matchId: string }) {
       const m = moments.find((x) => x.id === id);
       return m ? `round ${m.round} moment` : undefined;
     },
+    findingLabel: (id: string) => {
+      const f = findingsById.get(id);
+      return f ? `${findingLabel(f)} ${formatClock(f.t).split(".")[0]}` : undefined;
+    },
   };
   const teams = (["CT", "T"] as const).map((side) => ({
     side,
@@ -986,17 +1061,19 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const unreviewedRound = rounds.find((r) => !momentRounds.has(r.number));
 
   const alive = useMemo(() => aliveSteps(replay?.samples ?? [],lookup), [replay,lookup]);
-  const subject = players.find((p) => p.id === focus?.id);
+  // A moment is about the coached player: its path, lens and trail stay on them whoever is followed
+  const lensFocus = activeMoment && !review && analysis ? (lookup(analysis.playerId) ?? focus) : focus;
+  const subject = players.find((p) => p.id === lensFocus?.id);
   const eventInMoment = activeMoment && events.find((e) => e.type === "kill" && e.t >= activeMoment.t0 && e.t <= activeMoment.t1 &&
-    (lookup(e.actorId)?.id === focus?.id || lookup(e.victimId)?.id === focus?.id));
+    (lookup(e.actorId)?.id === lensFocus?.id || lookup(e.victimId)?.id === lensFocus?.id));
   const participants = new Set(momentFindings.flatMap((f) => f.otherIds.map((id) => lookup(id)?.id ?? id)));
   for (const id of [eventInMoment?.actorId,eventInMoment?.victimId]) {
     const player = lookup(id);
     if (player) participants.add(player.id);
   }
   const eventOpponent = eventInMoment && [eventInMoment.actorId, eventInMoment.victimId]
-    .map((id) => lookup(id)).find((p) => p && p.id !== focus?.id && p.team !== focus?.team);
-  const opponentId = eventOpponent?.id ?? [...participants].find((id) => lookup(id)?.team !== focus?.team);
+    .map((id) => lookup(id)).find((p) => p && p.id !== lensFocus?.id && p.team !== lensFocus?.team);
+  const opponentId = eventOpponent?.id ?? [...participants].find((id) => lookup(id)?.team !== lensFocus?.team);
   const killFeed = events.filter((e) => e.type === "kill" && e.t <= clock.t && clock.t-e.t < 5).slice(-2);
   const band =
     activeMoment && !review && momentIdx >= 0
@@ -1030,7 +1107,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
     <LoadingState label="Loading review moments…" /><LoadingState shape="stage" label="Loading the replay…" />
     <LoadingState label="Loading coach analysis…" />
   </main>;
-  if (!match && isNotFound(loadError)) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
+  if (!match && gone) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
   if (!match || !rounds.length) {
     const failed = match?.status === "failed";
     const processing = match && !failed && !REPLAY_READY_STATUSES.has(match.status);
@@ -1128,7 +1205,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
                         {current && mapMeta?.radarImage && subject && <svg className="moment-thumb" aria-hidden="true"
                           viewBox={`${subject.rx-74} ${subject.ry-74} 148 148`}>
                           <image href={mapMeta.radarImage} width={radarSize} height={radarSize}/>
-                          <circle cx={subject.rx} cy={subject.ry} r="12" fill={focus?.team === "CT" ? "var(--side-ct)" : "var(--side-t)"} stroke="var(--stage-you)" strokeWidth="4"/>
+                          <circle cx={subject.rx} cy={subject.ry} r="12" fill={lensFocus?.team === "CT" ? "var(--side-ct)" : "var(--side-t)"} stroke="var(--stage-you)" strokeWidth="4"/>
                         </svg>}
                         <span className="mom-n">{String(i+1).padStart(2,"0")}</span>
                         <i className={`g g-${kindGlyph(m.kind)}`} aria-hidden />
@@ -1233,7 +1310,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
                         t={clock.t}
                         players={players}
                         lookup={lookup}
-                        focus={focus}
+                        focus={lensFocus}
                         tracks={tracks}
                         utility={utility}
                         viewBox={viewBox}
@@ -1256,7 +1333,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
                           setWhole((w) => !w);
                         }}
                       >
-                        {whole ? "This round" : "Whole map"}
+                        {whole ? (fightMoment ? "This moment" : "This round") : "Whole map"}
                       </button>
                     </>
                   ) : (
@@ -1436,7 +1513,13 @@ function StudioMatch({ matchId }: { matchId: string }) {
                 alive={alive}
                 band={band}
                 selectedEventId={highlightedFinding ?? selectedEventId}
-                onSeek={(t, id) => { if (id) clock.pause(); seekTo(t,id); }}
+                onSeek={(t, id) => {
+                  // A coach mark opens its finding the way a finding row or chip does
+                  const f = id ? findingsById.get(id) : undefined;
+                  if (f) return seekFinding(f);
+                  if (id) clock.pause();
+                  seekTo(t,id);
+                }}
                 onScrub={(active) => {
                   if (active) {
                     wasPlaying.current = clock.playing;
@@ -1562,6 +1645,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               onClick={() => {
                 setAsking(false);
                 setExtraTab(null);
+                setAnswerBack(null);
               }}
             >
               Analysis
@@ -1573,10 +1657,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               tabIndex={asking && !extraTab ? 0 : -1}
               aria-selected={asking && !extraTab}
               aria-controls="coach"
-              onClick={() => {
-                setAsking(true);
-                setExtraTab(null);
-              }}
+              onClick={openAsk}
             >
               Ask
             </button>
@@ -1634,6 +1715,19 @@ function StudioMatch({ matchId }: { matchId: string }) {
         <div className="insight" id="insight" role="tabpanel" aria-labelledby="tab-insight" ref={insightRef}
           data-review={review ?? undefined}
         >
+          {answerBack != null && !asking && !extraTab ? (
+            <button
+              type="button"
+              className="btn btn-line ans-back"
+              onClick={() => {
+                // Keeps answerBack so the thread opens on that answer; the Analysis tab or opening Ask clears it
+                setAsking(true);
+                document.getElementById("tab-ask")?.focus();
+              }}
+            >
+              Back to the answer
+            </button>
+          ) : null}
           {review === "overview" && analysis ? (
             <ReviewOverview
               matchId={matchId}
@@ -1689,6 +1783,11 @@ function StudioMatch({ matchId }: { matchId: string }) {
             {kindLabel(headFinding.kind)}{activeMoment && momentIdx >= 0 ? `, moment ${momentIdx + 1} of ${moments.length}` : ""}
           </p>}
           <h2 className="ins-head">{headFinding ? findingLabel(headFinding) : selected ? eventTitle(selected,lookup) : activeRound ? `Round ${activeRound.number}` : "Pick a round"}</h2>
+          {activeMoment && pickedBecause(activeMoment) && (!headFinding || activeMoment.findingIds.includes(headFinding.id)) && (
+            <p className="meta ins-why">
+              <CoachText text={pickedBecause(activeMoment).replace(/^./, (c) => c.toUpperCase())} {...coachCites} />
+            </p>
+          )}
           {analysis && !moments.length && <p>No coaching moments were selected. Choose a round to review its replay.</p>}
           {analysisFailed && <div><p role="alert">The player analysis could not be loaded. The radar is available.</p>
             <button className="btn btn-line" onClick={() => setMatchAttempt((n) => n + 1)}>Reload analysis</button></div>}
@@ -1699,7 +1798,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               onSeen={markMomentSeen}
               matchId={matchId}
               playerId={analysis.playerId}
-              evidence={headFinding && <EvidenceTiles finding={headFinding} related={momentFindings} highlightedId={highlightedFinding ?? selectedEventId} onSeek={seekFinding} />}
+              evidence={headFinding && <div className="evidence-group"><h3>Evidence</h3><EvidenceTiles finding={headFinding} related={momentFindings} highlightedId={highlightedFinding ?? selectedEventId} onSeek={seekFinding} /></div>}
               momentId={activeMoment?.id ?? null}
               round={activeRound.number}
               language={coachLang}
@@ -1710,6 +1809,16 @@ function StudioMatch({ matchId }: { matchId: string }) {
 
           {activeMoment && momentIdx >= 0 ? (
             <div className="moment-step">
+              <button
+                type="button"
+                className="btn btn-line"
+                aria-keyshortcuts="M"
+                title="Play this moment (M)"
+                disabled={!replay || loadingReplay}
+                onClick={playMoment}
+              >
+                Play this moment
+              </button>
               {nextMoment ? (
                 <button
                   type="button"
@@ -1971,7 +2080,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
 
         {activeRound ? (
           <CoachPanel
-            key={activeRound.id}
+            key={matchId}
             matchId={matchId}
             playerId={analysis?.playerId ?? null}
             round={activeRound.number}
@@ -1989,10 +2098,15 @@ function StudioMatch({ matchId }: { matchId: string }) {
                   ? "Ask about this moment"
                   : `What decided round ${activeRound.number}?`
             }
-            onAsk={() => {
-              setAsking(true);
+            onAsk={openAsk}
+            visible={asking && !extraTab}
+            focusTurn={answerBack}
+            onCiteAway={(turnId) => {
+              setAnswerBack(turnId);
+              setAsking(false);
               setExtraTab(null);
             }}
+            onSeekRound={openAt}
             {...coachCites}
           />
         ) : null}

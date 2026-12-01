@@ -7,8 +7,8 @@ the same signature, so the schema the model sees cannot drift.
 
 Results are compact JSON dicts: short keys, rounded numbers, callouts instead
 of coordinates, names instead of SteamIDs where the model has to talk about
-people. The 14B model has a 32k context, so every result stays small (sizes
-are logged per call). A tool that cannot answer returns ``{"error": ...}``
+people. The local model runs with a 16k context, so every result stays small
+(sizes are logged per call). A tool that cannot answer returns ``{"error": ...}``
 rather than raising, so the model can correct its arguments.
 
 ``search_knowledge`` reads the RAG index (``app/rag``). ``request_clip`` queues a
@@ -450,19 +450,21 @@ def search_knowledge(
     ] = None,
     k: Annotated[int, Field(ge=1, le=6, description="How many passages.")] = 3,
     match_id: Annotated[str | None, Field(description="The current match; its map is searched when map is left out.")] = None,
+    side: Annotated[Literal["T", "CT"] | None, Field(description="Prefer cards for this side.")] = None,
 ) -> dict[str, Any]:
-    """Search the coaching knowledge base (fundamentals and map notes) for passages that
-    explain why something is a mistake and what to do instead. Cite a passage as [K7].
-    Search in English even when you answer in Polish or Dutch."""
+    """Search the coaching knowledge base (fundamentals, economy, roles and map notes) for cards
+    that explain why something is a mistake and what to do instead, or answer a how-to question
+    such as how to entry, hold a site or buy after a lost pistol round. Cite a card as [K7]."""
     from app.rag.index import default_index
     from app.rag.ingest import shown_text
 
     if map is None and match_id:
         map = data.match(match_id).map_name or None  # type: ignore[assignment]
-    passages = default_index().search(query, map_name=map, k=k)
+    passages = default_index().search(query, map_name=map, side=side, k=k)
     return {
         "passages": [
-            {"id": p.id, "title": p.title, "map": p.map, "source": p.source, "text": shown_text(p.text)[:700]}
+            # Whole cards (at most about 150 words): a cut card loses its last steps
+            {"id": p.id, "title": p.title, "map": p.map, "side": p.side, "source": p.source, "text": shown_text(p.text)}
             for p in passages
         ]
     }

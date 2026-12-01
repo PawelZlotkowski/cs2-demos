@@ -45,7 +45,7 @@ from app.coach.review import (
     review_findings,
     review_numbers,
 )
-from app.coach.tools import TOOLS, MomentPick, cross_match_findings, to_json
+from app.coach.tools import TOOLS, MomentPick, _finding_row, _map_key, cross_match_findings, to_json
 from app.coach.verify import (
     CITATION_RE,
     LANGUAGE_NAMES,
@@ -56,6 +56,9 @@ from app.coach.verify import (
     verify_text,
 )
 from app.core.config import settings
+from app.rag.aliases import expand, fold
+from app.rag.index import default_index, infer_map, infer_side
+from app.rag.ingest import shown_text
 from app.models.contracts import (
     AskRequest,
     CoachAskRequest,
@@ -100,6 +103,61 @@ EXPLAIN_TOOLS = {
 
 # A Studio question belongs to one round: these tools see only that round (it is bound, not chosen)
 ROUND_TOOLS = {"get_finding", "list_findings", "get_round_stats", "get_round_timeline", "get_player_state", "search_knowledge"}
+
+# Knowledge cards searched by the app before an Ask run: live models often answer without calling
+# search_knowledge. About 230 tokens a card; 4 in a round-bound Ask, whose round data is larger.
+KNOWLEDGE_K = 5
+KNOWLEDGE_K_ROUND = 4
+KNOWLEDGE_HEADER = "Knowledge cards for the question (cite each piece of advice as [K..]):"
+# Findings put in a Coach page question before the run: live Gemma answered without calling find_moments
+ACROSS_K = 12
+# Question words -> finding templates (each starts with its detector). Folded words; a key of four or
+# more letters also matches longer words, as in aliases.py, whose Polish words reach these through expand.
+_DEATHS = ("untraded_death", "dry_peek", "unused_utility", "repeated_death_zone", "opening_duel.lost")
+_ECONOMY = ("economy_mismatch",)
+FINDING_WORDS: dict[str, tuple[str, ...]] = {
+    "flash": ("team_flash",),
+    "trade": ("untraded_death", "good_plays.trade_kill"),
+    "utility": ("unused_utility",),
+    "grenade": ("unused_utility",),
+    "peek": ("dry_peek",),
+    **dict.fromkeys(("die", "died", "dying", "dead", "death", "smierc"), _DEATHS),
+    "multi": ("good_plays.multi_kill",),
+    "entry": ("good_plays.entry_kill", "opening_duel"),
+    "opening": ("opening_duel", "good_plays.entry_kill"),
+    "clutch": ("good_plays.clutch",),
+    **dict.fromkeys(("move", "moving"), ("shot_while_moving",)),
+    "rotat": ("late_rotation",),
+    **dict.fromkeys(("eco", "econ", "buy", "save", "force"), _ECONOMY),
+}
+MISTAKE_WORDS = ("mistake", "error", "wrong", "bad", "worst", "weak", "blad", "bled", "zle", "slab")
+GOOD_WORDS = ("good", "well", "best", "strong", "dobr", "najlep", "mocn")
+# How-to answers that cite a card may be longer than match answers
+HOWTO_SENTENCES = 8
+# The whole answer to a question about the player's own play before they have an analysed match;
+# the verifier lets it through uncited (``NO_NOTES_RE``), like "no notes on that"
+ADD_MATCH_SENTENCE = {
+    "en": "Add a match first, and the coach can answer about your own play.",
+    "pl": "Najpierw dodaj mecz, a trener odpowie na pytania o twoją grę.",
+    "nl": "Voeg eerst een wedstrijd toe, dan kan de coach over je eigen spel antwoorden.",
+}
+# A how-to question ("how do I hold B?", "jak wejść na A?") asks how to play, not about the open round.
+# shortcut: word cues in English and Polish (folded); upgrade to a model call if real questions slip through.
+HOWTO_CUE_RE = re.compile(
+    r"\b(how (do|to|should|can|much|many)|what (should|do) (i|we) (do|buy|throw|use)|what (is|are|does)\b|"
+    r"where (do|should) (i|we)|when (do|should) (i|we)|which|"
+    r"jak|co (robic|kupic|kupowac|rzucic|rzucac)|gdzie|kiedy|ile|czym jest|co to|ktor[yae])\b"
+)
+MATCH_REF_RE = re.compile(
+    r"\b(this|that|here|there|did|was|were|have|wrong|mistake|moment|clip|situation|played|round \d+|f\d+|"
+    r"tej|tym|tutaj|tu|wtedy|tamtej|zle|blad|bledy|moment|klip|rundzie \d+|t[ea] runde|rozegrac|sytuacj\w*|"
+    r"zginal\w*|zginel\w*|zrobil\w*|mogl\w*|powinien\w* byl\w*|przegral\w*)\b"
+)
+
+
+def is_howto(question: str) -> bool:
+    q = fold(question)
+    return bool(HOWTO_CUE_RE.search(q)) and not MATCH_REF_RE.search(q)
 
 
 def run_sync(coro: Awaitable[T]) -> T:
@@ -483,6 +541,9 @@ class CoachJobs:
         if req.moment_id:
             moment = next((m for m in a.moments(match_id, player_id) if m.id == req.moment_id), None)
         round_no = req.round or (moment.round if moment else None)
+        if is_howto(req.question):
+            # Live Gemma refused how-to questions when a round was open ("this round only"); answer them unbound
+            moment, round_no = None, None
         all_findings = a.findings(match_id, player_id)
         in_view = (
             [f for f in all_findings if f.id in moment.finding_ids]
@@ -534,6 +595,13 @@ class CoachJobs:
             bound["round"] = round_no
             lines.append(f"Answer about round {round_no} only; your tools can only see this round.")
             lines += _round_data(match_id, player_id, round_no, relevant[0].t if relevant else req.t)
+        # The question's own wording wins over the round's side: a T-side player may ask how to hold a site
+        side = None if infer_side(req.question) else next(
+            (s.side.value for s in a.round_stats(match_id, player_id) if s.round == round_no and s.side), None
+        )
+        # A map the question names wins over the match's map ("how do I hold B on Anubis" from an Ancient match)
+        map_name = infer_map(req.question) or infer_map(self._map(match_id))
+        lines += _knowledge_cards(req.question, map_name, side, KNOWLEDGE_K_ROUND if round_no is not None else KNOWLEDGE_K)
         lines += ["", f"Question: {req.question}", f"Answer in {LANGUAGE_NAMES[req.language]}."]
         system = prompt.render(language=LANGUAGE_NAMES[req.language], language_notes=LANGUAGE_NOTES[req.language])
         return await self._answer(
@@ -547,6 +615,7 @@ class CoachJobs:
             ctx=self._verify_context(match_id, player_id, extra, round_no),
             lang=req.language,
             max_sentences=5,
+            howto_sentences=HOWTO_SENTENCES,
             require_citation=False,
             fallback=fallback,
             record=record,
@@ -555,14 +624,16 @@ class CoachJobs:
         )
 
     async def ask_across(
-        self, player_id: str, req: CoachAskRequest, on_step: StepCallback | None = None
+        self, player_id: str | None, req: CoachAskRequest, on_step: StepCallback | None = None
     ) -> AskOutcome:
         """Coach page question over every analysed match of the player (doc 29 R05).
 
         Findings are cited as [M2:F3]: the match ref from ``list_matches`` and the
-        finding id in that match, so the verifier checks them like single-match ones."""
+        finding id in that match, so the verifier checks them like single-match ones.
+        With no player (no analysed match yet) only the knowledge cards and search_knowledge are there."""
         prompt = load_prompt("answer_across")
-        found = [f for _ref, _record, f in cross_match_findings(player_id)]
+        across = cross_match_findings(player_id) if player_id else []
+        found = [f for _ref, _record, f in across]
         ctx = VerifyContext.build(found, extra_numbers={float(n) for n in re.findall(r"\d+(?:\.\d+)?", req.question)})
         record: dict[str, Any] = {"job": "ask_across", "playerId": player_id, "lang": req.language, "question": req.question}
 
@@ -581,7 +652,14 @@ class CoachJobs:
             return AskOutcome(text, citations_in(text), "template", ["Coach model disabled."])
 
         lines = [
-            f"Coached player: {player_id}. Their analysed matches are listed by list_matches.",
+            f"Coached player: {player_id}. Their matches, history and the findings most relevant to the question follow."
+            if player_id
+            else "This player has no analysed matches yet, so there are no findings and no match tools. "
+            "Answer a how-to question from the knowledge cards. If the question is about their own play or matches, "
+            f'answer with this one sentence only: "{ADD_MATCH_SENTENCE[req.language]}"',
+            *(_match_evidence(player_id, req.question, across, ctx.summary_numbers) if player_id else []),
+            # No current match: the map comes from the question's wording, the side from its words
+            *_knowledge_cards(req.question, None, None, KNOWLEDGE_K),
             "",
             f"Question: {req.question}",
             f"Answer in {LANGUAGE_NAMES[req.language]}.",
@@ -595,11 +673,12 @@ class CoachJobs:
             ctx=ctx,
             lang=req.language,
             max_sentences=4,
+            howto_sentences=HOWTO_SENTENCES,
             require_citation=False,
             fallback=fallback,
             record=record,
             on_step=on_step,
-            allow_tools=ACROSS_TOOLS,
+            allow_tools=ACROSS_TOOLS if player_id else {"search_knowledge"},
         )
 
     async def practice_plan(self, player_id: str, lang: str) -> PracticePlan:
@@ -689,6 +768,7 @@ class CoachJobs:
         on_step: StepCallback | None = None,
         cite_candidates: list[str] | None = None,
         allow_tools: set[str] | None = None,
+        howto_sentences: int | None = None,
     ) -> AskOutcome:
         cite_candidates = cite_candidates or []
         allow_tools = allow_tools or EXPLAIN_TOOLS
@@ -712,13 +792,17 @@ class CoachJobs:
                         on_step=on_step,
                     )
                     runs.append(run)
-                    # Passages the model looked up may be cited as [K..]
+                    # Passages the model looked up, or the app put in the question, may be cited as [K..]
                     ctx.knowledge.update(knowledge_in(run.messages))
                     # History counts (owner decision, 26 Sep) and match totals may be quoted
                     ctx.summary_numbers.update(summary_numbers_in(run.messages))
                     text = autocite(run.text, ctx, cite_candidates)
+                    if job == "ask_across":
+                        text = drop_bare_match_refs(text)
+                    howto = howto_sentences and any(c.startswith("K") for c in citations_in(text))
                     check = verify_text(
-                        text, ctx, lang, require_citation=require_citation, max_sentences=max_sentences
+                        text, ctx, lang, require_citation=require_citation,
+                        max_sentences=howto_sentences if howto else max_sentences,
                     )
                     errors = check.errors
                     if check.ok:
@@ -784,9 +868,18 @@ def git_sha() -> str | None:
 
 
 def knowledge_in(messages: list[dict[str, Any]]) -> dict[str, str]:
-    """``search_knowledge`` passages returned in a run: id -> text."""
+    """``search_knowledge`` passages returned in a run, and the cards the app put in the question: id -> text."""
     found: dict[str, str] = {}
     for m in messages:
+        if m.get("role") == "user" and KNOWLEDGE_HEADER in (m.get("content") or ""):
+            for line in m["content"].splitlines():
+                if line.startswith('{"id":"K'):
+                    try:
+                        card = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    found[card["id"]] = str(card.get("text") or "")
+            continue
         if m.get("role") != "tool" or '"passages"' not in (m.get("content") or ""):
             continue
         try:
@@ -875,6 +968,96 @@ def _round_data(match_id: str, player_id: str, round_no: int, t: float | None) -
     rows = [(label, TOOLS[name](**args)) for label, name, args in calls]
     rows = [f"{label}: {to_json(out)}" for label, out in rows if "error" not in out]
     return ["Round data (already looked up for you):", *rows] if rows else []
+
+
+_BARE_REF = r"M\d+\b"
+# (pattern, replacement), applied outside the citation brackets
+BARE_REF_SUBS = (
+    (re.compile(rf"\s*\({_BARE_REF}(?:\s*(?:,|and|i|oraz)\s*{_BARE_REF})*\)"), ""),  # "your Anubis match (M2)"
+    (re.compile(rf"\s+(?:on|in|of|from)\s+(?:(?:the\s+)?match\s+)?{_BARE_REF}"), ""),  # "on M6", "of match M6"
+    (re.compile(rf"\b(mecz\w*)\s+{_BARE_REF}"), r"\1"),  # "w meczu M2" keeps "w meczu"
+    (re.compile(rf"\s+(?:na|w|z|ze)\s+{_BARE_REF}"), ""),  # "na M6"
+)
+# A source named in brackets as if it were a citation: "[history]", "[matches list]"
+SOURCE_IN_BRACKETS_RE = re.compile(r"\s*\[(?:the\s+)?(?:history|historia|matches(?: list)?|lista mecz\w+|mecze)\]", re.I)
+
+
+def drop_bare_match_refs(text: str) -> str:
+    """Live Gemma kept writing match numbers in the sentence ("in Ancient on M6") despite the prompt;
+    they mean nothing to the player, so drop them outside the citation brackets."""
+    text = SOURCE_IN_BRACKETS_RE.sub("", text)
+    parts = re.split(r"(\[[^\]]*\])", text)
+    for i in range(0, len(parts), 2):
+        for rx, to in BARE_REF_SUBS:
+            parts[i] = rx.sub(to, parts[i])
+    return "".join(parts)
+
+
+def _knowledge_cards(question: str, map_name: str | None, side: str | None, k: int) -> list[str]:
+    """The knowledge cards for a question, searched before the model runs, one JSON line each
+    (``knowledge_in`` reads them back, so they are citable and traced like tool results)."""
+    cards = default_index().search(question, map_name=map_name, side=side, k=k)
+    rows = [
+        json.dumps({"id": p.id, "map": p.map, "side": p.side, "title": p.title, "text": shown_text(p.text)},
+                   ensure_ascii=False, separators=(",", ":"))
+        for p in cards
+    ]
+    return ["", KNOWLEDGE_HEADER, *rows] if rows else ["", "Knowledge cards for the question: none found."]
+
+
+def _word_hits(words: list[str], keys: Any) -> list[str]:
+    return [k for k in keys if any(w == k or (len(k) >= 4 and w.startswith(k)) for w in words)]
+
+
+def select_across(
+    question: str, across: list[tuple[str, dict[str, Any], Finding]], k: int = ACROSS_K
+) -> tuple[list[tuple[str, dict[str, Any], Finding]], int]:
+    """The findings a Coach page question is most likely about, and how many matched in all.
+
+    A named map, mistake or good-play words and event words (``FINDING_WORDS``) narrow the list;
+    then highest severity first, the newer match on ties. With no kind or event named, or nothing
+    matching, the strongest mistakes and good plays share the list."""
+    words = re.findall(r"\w+", fold(question))
+    words += expand(words)
+    map_key = _map_key(infer_map(question))
+    templates = tuple(t for key in _word_hits(words, FINDING_WORDS) for t in FINDING_WORDS[key])
+    kinds = {kind for kind, keys in (("mistake", MISTAKE_WORDS), ("good", GOOD_WORDS)) if _word_hits(words, keys)}
+    pool = [
+        (ref, record, f) for ref, record, f in across
+        if (not map_key or _map_key((record.get("match") or {}).get("map")) == map_key)
+        and (not kinds or f.kind in kinds)
+        and (not templates or f.template.startswith(templates))
+    ]
+    if not pool:
+        pool, kinds, templates = across, set(), ()
+    ranked = sorted(pool, key=lambda x: (-x[2].severity, -int(x[0][1:])))
+    if not kinds and not templates:
+        lead = {x[2].id for kind in ("mistake", "good") for x in [y for y in ranked if y[2].kind == kind][: k // 2]}
+        ranked = [x for x in ranked if x[2].id in lead] + [x for x in ranked if x[2].id not in lead]
+    return ranked[:k], len(pool)
+
+
+def _match_evidence(player_id: str, question: str, across: list[tuple[str, dict[str, Any], Finding]],
+                    summary_numbers: set[float]) -> list[str]:
+    """The player's matches, history and the findings most relevant to the question, looked up before the
+    model runs, one JSON line each in the tools' own shapes. Their match and history numbers join
+    ``summary_numbers`` as if the tools had returned them, so they may be quoted."""
+    lines: list[str] = []
+    # Plain labels, no tool names: Gemma cited "[get_player_history" as a source.
+    for label, name in (("Your analysed matches, oldest first:", "list_matches"),
+                        ("How often each detector fired: in all, per 10 rounds and per match, oldest first:",
+                         "get_player_history")):
+        out = TOOLS[name](player_id=player_id)
+        if "error" not in out:
+            lines += ["", label, to_json(out)]
+            summary_numbers.update(summary_numbers_in([{"role": "tool", "content": to_json(out)}]))
+    picked, total = select_across(question, across)
+    if picked:
+        lines += ["", f"Findings most relevant to the question, {len(picked)} of {total} that match "
+                      "(the find_moments tool can fetch the others):"]
+        lines += [to_json({**_finding_row(f), "match": ref, "map": (record.get("match") or {}).get("map"),
+                           "evidence": f.evidence}) for ref, record, f in picked]
+    return lines
 
 
 def _finding_json(f: Finding) -> str:

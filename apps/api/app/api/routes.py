@@ -45,7 +45,8 @@ from app.processing.pipeline import PlayerSelectionError, pipeline
 from app.processing.moment_clips import list_moment_clips, moment_clip_file, moment_recorder
 from app.processing.video_clips import clip_file, find_clip, get_or_init_manifest
 from app.coach.tools import player_match_refs
-from app.coach.evidence import answer_evidence_version
+from app.coach.evidence import answer_evidence_version, cited_matches
+from app.coach.jobs import is_howto
 from app.repositories.matches import repo
 from app.services.coach import coach_service
 
@@ -473,6 +474,7 @@ async def ask_coach(match_id: str, player_id: str, body: AskRequest, request: Re
         f"{match_id} / {player_id}",
         job=AskJob("ask", current_user(request), match_id, player_id, body.question, body.language,
                    answer_evidence_version(match_id, player_id), body.round),
+        request=request,
     )
 
 
@@ -482,22 +484,34 @@ async def ask_coach_across(player_id: str, body: CoachAskRequest, request: Reque
 
     Same events as the Ask tab. Findings are cited as ``M2:F3``; the answer
     event's ``matches`` maps each ref it cites to its match id, so the page can
-    open that match in the Studio.
+    open that match in the Studio, and ``citedFindings`` gives each cited finding's map and round.
     """
     refs = player_match_refs(player_id)
     if not refs:
         raise HTTPException(status_code=404, detail="This player has no analysed matches yet.")
 
-    def extra(outcome) -> dict:
-        cited = {c.split(":", 1)[0] for c in outcome.citations if ":F" in c}
-        return {"matches": {ref: refs[ref] for ref in sorted(cited) if ref in refs}}
-
     return _ask_stream(
         lambda on_step: pipeline_module.coach_jobs(repo).ask_across(player_id, body, on_step=on_step),
         player_id,
-        extra,
+        lambda outcome: cited_matches(player_id, outcome.citations),
         job=AskJob("ask_across", current_user(request), None, player_id, body.question, body.language,
                    answer_evidence_version(None, player_id)),
+        request=request,
+    )
+
+
+@router.post("/coach/ask")
+async def ask_coach_no_player(body: CoachAskRequest, request: Request) -> StreamingResponse:
+    """Coach page Ask before the user has an analysed match: how-to questions from the knowledge cards.
+
+    Same events as ``/players/{id}/ask``, through the same GPU queue. The answer is not saved:
+    Ask history is kept per player (``ask_messages.player_id`` is required).
+    """
+    return _ask_stream(
+        lambda on_step: pipeline_module.coach_jobs(repo).ask_across(None, body, on_step=on_step),
+        "no player",
+        job=AskJob("ask_across", current_user(request), None, None, body.question, body.language, ""),
+        request=request,
     )
 
 
@@ -506,37 +520,68 @@ class AskJob:
     kind: str
     user: dict
     match_id: str | None
-    player_id: str
+    player_id: str | None  # None: the Coach page before any analysed match
     question: str
     language: str
     evidence_version: str
     round: int | None = None
 
 
-def _ask_stream(run, label: str, extra=None, *, job: AskJob) -> StreamingResponse:
-    """Waits for the GPU queue (one Ask per user), streams, and keeps the question and answer (A09)."""
+ASK_HEARTBEAT_S = 10  # seconds of silence between keep-alive comments on an Ask stream
+
+
+def _ask_stream(run, label: str, extra=None, *, job: AskJob, request: Request) -> StreamingResponse:
+    """Waits for the GPU queue (one Ask per user), streams, and keeps the question and answer (A09).
+
+    When the client goes away before the answer (Stop, a closed tab), the question is abandoned: a
+    queued job is cancelled; a running one stops at its next tool step, because the model call in
+    flight runs in a worker thread and cannot be interrupted. Either way the user's Ask lock is
+    released at once, so the next question queues behind it, and nothing is saved to history.
+    """
     user_id = job.user["id"]
     if gpu.has_ask(user_id):
         raise HTTPException(status_code=429, detail="The coach is still answering your last question.")
     queue: asyncio.Queue[str | None] = asyncio.Queue()
+    held: list = []  # the GPU job once it started
+    abandoned = False
 
     async def on_step(step: dict) -> None:
+        if abandoned:
+            raise asyncio.CancelledError  # stop the agent between model calls; the GPU slot is freed on the way out
         await queue.put(_sse("step", {"tool": step["tool"], "ms": step["ms"], "error": step["error"]}))
+
+    def abandon(task: asyncio.Task) -> None:
+        nonlocal abandoned
+        abandoned = True
+        if held:
+            held[0].user_id = None  # no longer counts as this user's Ask, but keeps the GPU until it stops
+        else:
+            task.cancel()  # still waiting for the GPU: aslot marks it cancelled
 
     async def work() -> None:
         try:
             async with gpu.aslot(job.kind, match_id=job.match_id, player_id=job.player_id, user_id=user_id) as slot:
+                held.append(slot)
                 if slot.started_at and slot.started_at - slot.created_at > 1:
                     await on_step({"tool": "queue", "ms": int((slot.started_at - slot.created_at) * 1000), "error": None})
                 outcome = await run(on_step)
-            if job.evidence_version != answer_evidence_version(job.match_id, job.player_id):
+            if abandoned:
+                return
+            # An answer that cites only knowledge cards (a how-to answer) does not depend on match evidence;
+            # without this a match being analysed in the background threw away every Coach page answer.
+            match_free = all(c.startswith("K") for c in outcome.citations) and (
+                bool(outcome.citations) or is_howto(job.question)
+            )
+            # With no player there is no match evidence to change, and no player to keep the answer under
+            if job.player_id and not match_free and job.evidence_version != answer_evidence_version(job.match_id, job.player_id):
                 await queue.put(_sse('error', {'detail': 'The analysis changed while answering. Reload the review and ask again.'}))
                 return
             message_id = None
             try:
-                message_id = users().add_ask(user_id, job.match_id, job.player_id, job.question, outcome.answer,
-                                             list(outcome.citations), outcome.source, job.language, job.evidence_version,
-                                             round_no=job.round)
+                if job.player_id:
+                    message_id = users().add_ask(user_id, job.match_id, job.player_id, job.question, outcome.answer,
+                                                 list(outcome.citations), outcome.source, job.language, job.evidence_version,
+                                                 round_no=job.round)
             except Exception:  # noqa: BLE001 - history is best effort
                 pass
             await queue.put(
@@ -564,11 +609,34 @@ def _ask_stream(run, label: str, extra=None, *, job: AskJob) -> StreamingRespons
 
     async def events():
         task = asyncio.create_task(work())
+        finished = False
+        idle = 0
         try:
-            while (item := await queue.get()) is not None:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), 1)
+                except TimeoutError:
+                    # Nothing is sent while the model thinks, so a closed connection only shows when asked
+                    if await request.is_disconnected():
+                        return
+                    idle += 1
+                    if idle == 2 and not held:
+                        # Still queued behind another GPU job (a match being analysed can hold it for minutes)
+                        yield _sse("step", {"tool": "waiting", "ms": 0, "error": None})
+                    elif idle % ASK_HEARTBEAT_S == 0:
+                        # The web proxy drops a stream that stays silent for 30 s, which left the page on
+                        # "Thinking…" for ever; an SSE comment keeps it open and the client ignores it
+                        yield ": keep-alive\n\n"
+                    continue
+                if item is None:
+                    finished = True
+                    return
                 yield item
         finally:
-            await task
+            if finished:
+                await task
+            else:
+                abandon(task)
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 

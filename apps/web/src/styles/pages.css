@@ -195,10 +195,40 @@ code {
   background: linear-gradient(transparent, var(--surface-page) var(--sp-4));
 }
 
-/* On the bone ground the suggestions are light porcelain pills, not wells. */
+/* On the bone ground the suggestions are light porcelain pills, not wells, wrapping in compact rows. */
+.page-ask .qs {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page-ask .meta {
+  margin: 0 0 var(--sp-1);
+}
+
 .page-ask .q {
+  width: auto;
   background: var(--glass-bg);
   box-shadow: var(--glass-edge);
+}
+
+/* "Ask the coach" in the top bar: secondary to Add match, left out on the Coach page itself */
+.shell:has(.page-coach) .bar-ask {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .btn.bar-ask {
+    width: var(--bar);
+    padding: 0;
+  }
+
+  .bar-ask span {
+    display: none;
+  }
+
+  .bar-ask .bar-add-icon {
+    display: block;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -538,8 +568,9 @@ pre.out {
   font: inherit;
   font-size: var(--fs-15);
   color: var(--text);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
+  background: var(--surface-raised) padding-box;
+  /* The ring is drawn over the surface outside, where its 3:1 is measured */
+  border: 1px solid var(--border-control);
   border-radius: var(--r-pill);
   padding: var(--sp-2) var(--sp-4);
   min-height: var(--sp-10);
@@ -708,6 +739,18 @@ textarea.input,
   .plan-items > li {
     column-gap: var(--sp-2);
   }
+}
+
+/* ---- Coach, Plan: earlier plans, read-only (disclosures reuse .add-note) ---- */
+
+.plan-earlier {
+  display: grid;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+.plan-earlier > .add-note {
+  margin-top: 0;
 }
 
 /* ---- Coach, Knowledge ---- */
@@ -1802,3 +1845,9 @@ table.prog tr[data-kind="good"] > * {
   .setup-map { height: var(--sp-12); }
   .setup-roster, .setup-preferences, .setup-footer { margin-top: var(--sp-4); }
 }
+
+/* --- Coach page, History tab (HistoryTab.tsx): day headings and the collapsed answer --- */
+.history-day { margin: var(--sp-6) 0 var(--sp-3); font-size: var(--fs-13); font-weight: 650; color: var(--text-3); }
+.history > div:first-child .history-day { margin-top: 0; }
+.history .aa.history-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.history .qa > .link { margin-top: var(--sp-2); }

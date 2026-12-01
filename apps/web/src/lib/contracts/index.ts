@@ -320,6 +320,8 @@ export type AskEvent =
         messageId?: number | null;
         /** Coach page only: cited match ref ("M2") to match id. */
         matches?: Record<string, string>;
+        /** Coach page only: each cited finding ("M2:F3") with its match's map and the round. */
+        citedFindings?: Record<string, CitedFinding>;
       };
     }
   | { event: "error"; data: { detail: string } };
@@ -865,6 +867,26 @@ export interface AskHistoryItem {
   createdAt: string;
   /** Studio round the question was asked in; null for answers saved before per-round threads */
   round?: number | null;
+  /** Coach page rows only: cited match refs ("M2") to match ids */
+  matches?: Record<string, string>;
+  /** Coach page rows only: each cited finding ("M2:F3") with its match's map and the round */
+  citedFindings?: Record<string, CitedFinding>;
+}
+
+/** A finding an across-match answer cites: map display name, round, when the match was added ("23 Nov 2026") */
+export interface CitedFinding {
+  map: string | null;
+  round: number;
+  when: string;
+}
+
+/** History tab row (GET /users/me/asks); `matches` and `citedFindings` only on a current Coach page row */
+export interface MyAskItem extends AskHistoryItem {
+  /** Saved against today's evidence, so its citations still point at the same findings and cards */
+  current: boolean;
+  /** Asked inside a match: whether that match is still there, and its map display name */
+  matchExists?: boolean;
+  map?: string | null;
 }
 
 export interface FeedbackItem {

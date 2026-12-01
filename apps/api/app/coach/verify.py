@@ -54,6 +54,19 @@ CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 # Tool-call syntax a model sometimes writes into its prose instead of calling the tool
 TOOL_MARKUP_RE = re.compile(r"</?tool_call>|<\|[a-z_]+\|>|\{\s*\"(?:name|arguments)\"\s*:")
 
+# "1. " / "2) " starting a line of a numbered answer: a step number, not a fact or a sentence
+LIST_MARK_RE = re.compile(r"(?m)^[ \t]*\d{1,2}[.)](?:[ \t]+|$)")
+# The answer's way of saying the knowledge cards do not cover the question (en, pl, nl), or, before the
+# player has an analysed match, that they need to add one (jobs.ADD_MATCH_SENTENCE)
+NO_NOTES_RE = re.compile(
+    r"\bno notes\b|\b(?:nie mam|nie ma|brak)\b[^.!?]{0,40}\bnotat\w*|\bgeen (?:notities|aantekeningen)\b"
+    r"|\badd a match\b|\bdodaj mecz\b|\bvoeg eerst een wedstrijd toe\b", re.I
+)
+NO_KNOWLEDGE_CITATION = (
+    "This advice cites nothing. Cite the knowledge card each piece of advice comes from, e.g. [K12], "
+    "or the finding it is about; if the cards do not cover the question, say in one sentence that the coach has no notes on that."
+)
+
 MAX_WINDOW_S = 30.0
 
 
@@ -116,6 +129,29 @@ def citations_in(text: str) -> list[str]:
     return out
 
 
+ROUND_NAMED_RE = re.compile(r"\b(?:rounds?|rund\w*|rondes?)\s+(\d{1,2})\b|\b(\d{1,2})\.?\s+(?:round|rund\w*|ronde)\b", re.I)
+
+
+def _round_mismatches(text: str, ctx: VerifyContext) -> list[str]:
+    """A round named just before a finding citation must be that finding's round. Live Gemma wrote
+    "in T upper during round 3 [M7:F6]" with F6 in round 18: right place, wrong finding."""
+    errors: list[str] = []
+    last = 0
+    for m in CITATION_RE.finditer(text):
+        # Only the part of the sentence that leads up to this citation
+        segment = SENTENCE_RE.split(text[last:m.start()])[-1]
+        last = m.end()
+        ids = [c for c in citations_in(m.group(0)) if is_finding_token(c) and c in ctx.findings]
+        named = {int(a or b) for a, b in ROUND_NAMED_RE.findall(segment)}
+        rounds = {ctx.findings[c].round for c in ids}
+        if ids and named and not named & rounds:
+            errors.append(
+                f"The text says round {', '.join(map(str, sorted(named)))} but [{', '.join(ids)}] is from round "
+                f"{', '.join(map(str, sorted(rounds)))}. Cite the finding from the round you name, or correct the round."
+            )
+    return errors
+
+
 def verify_text(
     text: str,
     ctx: VerifyContext,
@@ -125,7 +161,7 @@ def verify_text(
     max_sentences: int | None = None,
 ) -> TextCheck:
     errors: list[str] = []
-    text = text.strip()
+    text = LIST_MARK_RE.sub("", text.strip())
     if not text:
         return TextCheck(False, ["The answer is empty."], [], [])
 
@@ -147,6 +183,11 @@ def verify_text(
                 errors.append(f"[{c}] is later than the end of the round.")
     if require_citation and not finding_ids:
         errors.append("Cite at least one finding, e.g. [F12].")
+    # Map and tactics advice must come from the cards: with cards in this run, an answer citing
+    # nothing is advice from memory, unless it is a short "no notes on that"
+    sentences = [s for s in SENTENCE_RE.split(text) if s.strip()]
+    if ctx.knowledge and not cites and not (NO_NOTES_RE.search(text) and len(sentences) <= 2):
+        errors.append(NO_KNOWLEDGE_CITATION)
 
     allowed = _allowed_numbers(ctx, [c for c in finding_ids if c in ctx.findings], cites)
     with_times = allowed + [float(c[2:]) for c in cites if c.startswith("t:")]
@@ -163,7 +204,8 @@ def verify_text(
         if not any(abs(value - v) <= max(tol, 0.02 * abs(v)) for v in pool):
             errors.append(f"The number {raw} is not in the cited findings or round stats. Remove it or cite the finding that has it.")
 
-    sentences = [s for s in SENTENCE_RE.split(text) if s.strip()]
+    errors += _round_mismatches(text, ctx)
+
     if max_sentences is not None and len(sentences) > max_sentences:
         errors.append(f"Use at most {max_sentences} sentences (found {len(sentences)}).")
     for s in sentences:
@@ -243,7 +285,7 @@ def autocite(text: str, ctx: VerifyContext, candidates: list[str]) -> str:
         return text
     out = []
     for s in SENTENCE_RE.split(text.strip()):
-        body = CITATION_RE.sub(" ", s)
+        body = CITATION_RE.sub(" ", LIST_MARK_RE.sub("", s))
         numbers = [_parse_number(n) for n in _numbers(CLOCK_RE.sub(" ", body))]
         if not CITATION_RE.search(s):
             fid = next((fid for fid in ids if (

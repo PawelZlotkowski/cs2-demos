@@ -3,6 +3,8 @@
 With --llm it starts llama-server when nothing answers at RR_LLM_BASE_URL (model file from
 RR_LLAMA_MODEL_FILE in apps/api/.env). With --recording it starts Docker Desktop and the CS:DM
 database container when the recorder database is down. Both keep running after Studio stops.
+When RR_EMBED_MODEL_FILE names a GGUF, it also starts an embedding llama-server on the CPU and
+passes its URL to the API as RR_EMBED_URL (hybrid knowledge search); unset, search stays keyword-only.
 """
 from __future__ import annotations
 
@@ -75,6 +77,35 @@ def ensure_model(base_url: str, alias: str, logs: Path) -> None:
         subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=detached())
     if not wait_for(lambda: serving(models_url), 240):
         raise RuntimeError(f'The model did not start. Inspect {logs / "llama.log"}.')
+
+
+def ensure_embedder(logs: Path) -> str | None:
+    """Embedding llama-server on the CPU when RR_EMBED_MODEL_FILE names a GGUF (bge-m3); returns its URL for RR_EMBED_URL."""
+    from dotenv import dotenv_values
+    from urllib.parse import urlsplit
+
+    values = {**dotenv_values(ROOT / 'apps/api/.env'), **os.environ}
+    if not values.get('RR_EMBED_MODEL_FILE'):
+        return None
+    model = Path(values['RR_EMBED_MODEL_FILE'])
+    if not model.is_file():
+        print(f'RR_EMBED_MODEL_FILE is not a file ({model}): knowledge search stays keyword-only.', flush=True)
+        return None
+    url = values.get('RR_EMBED_URL') or 'http://127.0.0.1:8081/v1'
+    if serving(url.rstrip('/') + '/models'):
+        return url
+    server = Path(values.get('RR_LLAMA_SERVER') or Path.home() / 'llama.cpp/llama-server.exe')
+    if not server.is_file():
+        raise RuntimeError('RR_EMBED_MODEL_FILE is set but RR_LLAMA_SERVER in apps/api/.env does not point at llama-server.')
+    print('Starting the embedding model on the CPU...', flush=True)
+    # CPU only (-ngl 0): the GPU is shared by the chat model and CS2 recording; cards are short, so a 1k context
+    command = [str(server), '-m', str(model), '--alias', values.get('RR_EMBED_MODEL') or 'bge-m3', '--embedding', '--pooling', 'cls',
+               '-ngl', '0', '-c', '1024', '-ub', '1024', '--host', '127.0.0.1', '--port', str(urlsplit(url).port or 8081)]
+    with (logs / 'embed.log').open('w', encoding='utf-8') as log:
+        subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=detached())
+    if not wait_for(lambda: serving(url.rstrip('/') + '/models'), 120):
+        raise RuntimeError(f'The embedding model did not start. Inspect {logs / "embed.log"}.')
+    return url
 
 
 TAILNET_PORT = 8443  # The Mac opens https://<pc>.<tailnet>.ts.net:8443, as in the run sheet
@@ -206,6 +237,9 @@ def main() -> int:
         if urlsplit(configured.llm_base_url).hostname not in ('127.0.0.1', 'localhost', '::1'):
             raise RuntimeError('The local launcher requires a model on loopback. Configure RR_LLM_BASE_URL locally.')
         ensure_model(configured.llm_base_url, configured.llm_model, logs)
+    embed_url = ensure_embedder(logs)
+    if embed_url:
+        env['RR_EMBED_URL'] = embed_url
     if args.prod:
         # API_INTERNAL_URL is baked into the /api rewrite at build time, so build with this run's env
         subprocess.run([node, str(next_js), 'build'], cwd=ROOT / 'apps/web', env=env, check=True)

@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { Fragment, useEffect, useReducer, useState, type ReactNode } from "react";
 import { api } from "@/lib/api/client";
 import type { KnowledgePassage } from "@/lib/contracts";
 import { formatClock } from "@/lib/replay/time";
@@ -15,10 +16,14 @@ export type CiteHandlers = {
   onFinding?: (id: string) => void;
   onSeek?: (t: number) => void;
   onMoment?: (id: string) => void;
+  /** Label for a finding token, e.g. "Untraded death"; the id stays in the chip's title. */
+  findingLabel?: (id: string) => string | undefined;
   /** Label for a moment token, e.g. "moment 3, untraded death". */
   momentLabel?: (id: string) => string | undefined;
   /** Link for a finding in another match ("M2", "F3"); without it the token is plain text. */
   matchFindingHref?: (ref: string, findingId: string) => string | undefined;
+  /** Chip text and title for that finding, e.g. "Anubis, round 7"; without it the chip reads "match 2, F3". */
+  matchFindingLabel?: (ref: string, findingId: string) => { text: string; title: string } | undefined;
 };
 
 type Props = CiteHandlers & {
@@ -31,28 +36,51 @@ type Props = CiteHandlers & {
 /** A citation the model left unfinished, such as "[K...]" or "[F…]": nothing to open, so not shown. */
 const STUB_RE = /\s*\[[A-Za-z]{0,2}\d*:?\s*(?:\.{2,}|…)\]/g;
 
-/** Coach prose with seekable citation tokens and expandable knowledge passages. */
+/** Knowledge cards by id for the whole page, fetched once each; null when the lookup failed. */
+const cards = new Map<string, KnowledgePassage | null>();
+const loads = new Map<string, Promise<unknown>>();
+
+function loadCard(id: string): Promise<unknown> {
+  if (!loads.has(id)) loads.set(id, api.getKnowledge(id).then((p) => cards.set(id, p), () => cards.set(id, null)));
+  return loads.get(id)!;
+}
+
+function passageIds(text: string): string[] {
+  return [...text.matchAll(TOKEN_RE)].flatMap((m) => m[1].split(/\s*,\s*/)).filter((t) => t.startsWith("K"));
+}
+
+/** Coach prose with seekable citation tokens and knowledge passages that open under the line citing them. */
 export function CoachText({ text: raw, className, passages = true, ...h }: Props) {
   const text = raw.replace(STUB_RE, "");
-  const [open, setOpen] = useState<KnowledgePassage | null>(null);
-  const [loading, setLoading] = useState<string | null>(null);
+  // The open card and the line (text between newlines) whose chip opened it
+  const [open, setOpen] = useState<{ id: string; line: number } | null>(null);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
 
-  async function showPassage(id: string) {
-    if (open?.id === id) {
+  // Chip titles: look up each cited card once, unless the knowledge API is out of reach
+  useEffect(() => {
+    if (!passages) return;
+    let live = true;
+    for (const id of passageIds(text)) if (!cards.has(id)) void loadCard(id).then(() => live && redraw());
+    return () => {
+      live = false;
+    };
+  }, [text, passages]);
+
+  function showPassage(id: string, line: number) {
+    if (open?.id === id && open.line === line) {
       setOpen(null);
       return;
     }
-    setLoading(id);
-    try {
-      setOpen(await api.getKnowledge(id));
-    } catch {
-      setOpen({ id, title: "Passage not found", map: "", source: "", text: "" });
-    } finally {
-      setLoading(null);
+    // A lookup that failed is tried again when its card is opened
+    if (cards.get(id) === null) {
+      cards.delete(id);
+      loads.delete(id);
     }
+    setOpen({ id, line });
+    void loadCard(id).then(redraw);
   }
 
-  function token(tok: string, key: string): ReactNode {
+  function token(tok: string, key: string, line: number): ReactNode {
     if (tok.startsWith("t:")) {
       const t = Number(tok.slice(2));
       return h.onSeek ? (
@@ -68,13 +96,14 @@ export function CoachText({ text: raw, className, passages = true, ...h }: Props
     if (tok.startsWith("M")) {
       const [ref, fid] = tok.split(":");
       const href = h.matchFindingHref?.(ref, fid);
-      const label = `match ${ref.slice(1)}, ${fid}`;
+      const named = h.matchFindingLabel?.(ref, fid);
+      const label = named?.text ?? `match ${ref.slice(1)}, ${fid}`;
       return href ? (
-        <a key={key} className="cite" href={href} title="Open this finding in the Studio">
+        <Link key={key} className="cite" href={href} title={`Open this finding in the Studio${named ? `: ${named.title}` : ""}`}>
           {label}
-        </a>
+        </Link>
       ) : (
-        <span key={key} className="cite">
+        <span key={key} className="cite" title={named?.title}>
           {label}
         </span>
       );
@@ -85,7 +114,7 @@ export function CoachText({ text: raw, className, passages = true, ...h }: Props
           onFocus={() => h.onHighlightFinding?.(tok)} onBlur={() => h.onHighlightFinding?.(null)}
           onMouseEnter={() => h.onHighlightFinding?.(tok)} onMouseLeave={() => h.onHighlightFinding?.(null)}
           onClick={() => h.onFinding!(tok)}>
-          {tok}
+          {h.findingLabel?.(tok) ?? tok}
         </button>
       );
     }
@@ -98,50 +127,60 @@ export function CoachText({ text: raw, className, passages = true, ...h }: Props
     }
     if (tok.startsWith("K")) {
       if (!passages) return null;
+      const isOpen = open?.id === tok && open.line === line;
       return (
         <button
           key={key}
           type="button"
           className="cite"
-          aria-expanded={open?.id === tok}
-          title="Show the source passage"
-          onClick={() => void showPassage(tok)}
+          aria-expanded={isOpen}
+          title={`Show the source passage (${tok})`}
+          onClick={() => showPassage(tok, line)}
         >
-          {loading === tok ? "…" : tok}
+          {isOpen && !cards.has(tok) ? "…" : cards.get(tok)?.title ?? tok}
         </button>
       );
     }
     return (
-      <span key={key} className="cite">
-        {tok.startsWith("m") ? h.momentLabel?.(tok) ?? tok : tok}
+      <span key={key} className="cite" title={tok.startsWith("F") ? tok : undefined}>
+        {tok.startsWith("m") ? h.momentLabel?.(tok) ?? tok : tok.startsWith("F") ? h.findingLabel?.(tok) ?? tok : tok}
       </span>
     );
   }
 
   const parts: ReactNode[] = [];
-  let last = 0;
   let n = 0;
-  for (const m of text.matchAll(TOKEN_RE)) {
-    const at = m.index ?? 0;
-    if (at > last) parts.push(<Fragment key={`s${n++}`}>{text.slice(last, at)}</Fragment>);
-    m[1].split(/\s*,\s*/).forEach((tok, i) => {
-      if (i) parts.push(<Fragment key={`c${n++}`}> </Fragment>);
-      parts.push(token(tok, `t${n++}`));
-    });
-    last = at + m[0].length;
-  }
-  if (last < text.length) parts.push(<Fragment key={`s${n++}`}>{text.slice(last)}</Fragment>);
+  const lines = text.split("\n");
+  lines.forEach((line, li) => {
+    let last = 0;
+    for (const m of line.matchAll(TOKEN_RE)) {
+      const at = m.index ?? 0;
+      if (at > last) parts.push(<Fragment key={`s${n++}`}>{line.slice(last, at)}</Fragment>);
+      m[1].split(/\s*,\s*/).forEach((tok, i) => {
+        if (i) parts.push(<Fragment key={`c${n++}`}> </Fragment>);
+        parts.push(token(tok, `t${n++}`, li));
+      });
+      last = at + m[0].length;
+    }
+    if (last < line.length) parts.push(<Fragment key={`s${n++}`}>{line.slice(last)}</Fragment>);
+    const card =
+      open?.line === li && cards.has(open.id)
+        ? cards.get(open.id) ?? { id: open.id, title: "Passage not found", map: "", source: "", text: "" }
+        : null;
+    // The card is a block, so it stands in for this line's newline
+    if (card)
+      parts.push(
+        <span key={`k${n++}`} className="k-passage" role="note">
+          <b>{card.title}</b>
+          {card.text ? <span className="k-text">{passageLinks(card.text)}</span> : null}
+          {card.source ? <span className="k-src">Source: {card.source}</span> : null}
+          <button type="button" className="link k-close" onClick={() => setOpen(null)}>
+            Close
+          </button>
+        </span>,
+      );
+    else if (li < lines.length - 1) parts.push(<Fragment key={`n${n++}`}>{"\n"}</Fragment>);
+  });
 
-  return (
-    <>
-      <span className={className}>{parts}</span>
-      {open ? (
-        <span className="k-passage" role="note">
-          <b>{open.title}</b>
-          {open.text ? <span className="k-text">{passageLinks(open.text)}</span> : null}
-          {open.source ? <span className="k-src">Source: {open.source}</span> : null}
-        </span>
-      ) : null}
-    </>
-  );
+  return <span className={className}>{parts}</span>;
 }

@@ -4,6 +4,7 @@ Same SQLite file as ``AnalysisRepository`` (``matches.db``), separate tables:
 
 - ``bookmarks``: a time in a round with a note (A10, R08)
 - ``plan_items`` / ``plan_ticks``: the Coach page practice plan and what was ticked off (R09)
+- ``plan_history``: every plan written, so the Plan tab can show earlier ones
 - ``dataset_reviews``: Accept / Edit / Reject on fine-tuning examples (R11, T51)
 - ``knowledge_flags``: passages marked wrong from the Knowledge tab (R12)
 - ``review_versions``: a match's moments and explanations kept before a re-run (R13)
@@ -38,6 +39,19 @@ CREATE TABLE IF NOT EXISTS plans (
     created_at TEXT NOT NULL,
     json TEXT NOT NULL,
     PRIMARY KEY (player_id, lang)
+);
+CREATE TABLE IF NOT EXISTS plan_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plan_history_by_player ON plan_history (player_id, lang, created_at);
+-- Plans written before the history existed: copied in once, with their own time
+INSERT INTO plan_history (player_id, lang, created_at, json)
+SELECT p.player_id, p.lang, p.created_at, p.json FROM plans p WHERE NOT EXISTS (
+    SELECT 1 FROM plan_history h WHERE h.player_id = p.player_id AND h.lang = p.lang AND h.created_at = p.created_at
 );
 CREATE TABLE IF NOT EXISTS plan_ticks (
     player_id TEXT NOT NULL,
@@ -131,12 +145,26 @@ class ExtrasRepository:
         return json.loads(row[0]) if row else None
 
     def save_plan(self, player_id: str, lang: str, plan: dict[str, Any]) -> None:
+        row = (player_id, lang, _now(), json.dumps(plan, ensure_ascii=False))
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO plans VALUES (?, ?, ?, ?) ON CONFLICT(player_id, lang) DO UPDATE SET "
                 "created_at = excluded.created_at, json = excluded.json",
-                (player_id, lang, _now(), json.dumps(plan, ensure_ascii=False)),
+                row,
             )
+            # Same time as the plans row: that is how earlier_plans tells the current one apart
+            conn.execute("INSERT INTO plan_history (player_id, lang, created_at, json) VALUES (?, ?, ?, ?)", row)
+
+    def earlier_plans(self, player_id: str, lang: str) -> list[dict[str, Any]]:
+        """Plans written before the current one, newest first, as saved (no ticks)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT h.json FROM plan_history h WHERE h.player_id = ? AND h.lang = ? AND NOT EXISTS ("
+                "SELECT 1 FROM plans p WHERE p.player_id = h.player_id AND p.lang = h.lang AND p.created_at = h.created_at"
+                ") ORDER BY h.created_at DESC, h.id DESC",
+                (player_id, lang),
+            ).fetchall()
+        return [json.loads(j) for (j,) in rows]
 
     def ticks(self, player_id: str) -> dict[str, str]:
         with self._connect() as conn:

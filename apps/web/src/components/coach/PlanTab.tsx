@@ -4,6 +4,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
 import type { CoachLanguage, PlanItem, PracticePlan } from "@/lib/contracts";
+import { when as dateTime } from "@/lib/format";
 import { CoachText } from "./CoachText";
 
 type Props = { playerId: string; language: CoachLanguage };
@@ -24,8 +25,11 @@ function trend(i: PlanItem): string | null {
 export function PlanTab({ playerId, language }: Props) {
   const [attempt, setAttempt] = useState(0);
   const [plan, setPlan] = useState<PracticePlan | null>(null);
+  const [earlier, setEarlier] = useState<PracticePlan[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Read out by the one live node: only for a plan asked for here, not the one that loads with the tab
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -37,6 +41,12 @@ export function PlanTab({ playerId, language }: Props) {
       .then((p) => live && setPlan(p))
       .catch((e: unknown) => live && setError(e instanceof Error ? e.message : "The coach did not answer."))
       .finally(() => live && setBusy(false));
+    // Earlier plans are extra: if they fail to load, the section stays hidden
+    setEarlier([]);
+    api
+      .earlierPlans(playerId, language)
+      .then((p) => live && setEarlier(p))
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -45,10 +55,15 @@ export function PlanTab({ playerId, language }: Props) {
   async function renew() {
     setBusy(true);
     setError(null);
+    setStatus("The coach is thinking");
     try {
       setPlan(await api.newPlan(playerId, language));
+      setStatus("Plan ready");
+      api.earlierPlans(playerId, language).then(setEarlier, () => undefined);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The coach did not answer.");
+      const msg = e instanceof Error ? e.message : "The coach did not answer.";
+      setError(msg);
+      setStatus(msg);
     } finally {
       setBusy(false);
     }
@@ -59,12 +74,15 @@ export function PlanTab({ playerId, language }: Props) {
     try {
       setPlan(await api.tickPlan(playerId, i.detector, done, language));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save that.");
+      const msg = e instanceof Error ? e.message : "Unable to save that.";
+      setError(msg);
+      setStatus(msg);
     }
   }
 
-  const href = (ref: string, fid: string) =>
-    plan?.matches[ref] ? `/studio/${plan.matches[ref]}?f=${encodeURIComponent(fid)}` : undefined;
+  const linkIn = (p: PracticePlan | null) => (ref: string, fid: string) =>
+    p?.matches[ref] ? `/studio/${p.matches[ref]}?f=${encodeURIComponent(fid)}` : undefined;
+  const href = linkIn(plan);
 
   // A failed tick or renew keeps the plan on screen; only a failed load replaces it.
   if (error && !plan)
@@ -79,9 +97,10 @@ export function PlanTab({ playerId, language }: Props) {
   if (!plan) return <LoadingState label="Loading the practice plan…" />;
 
   return (
-    <section className="plan" aria-live="polite">
+    <section className="plan">
+      <p className="sr-only" role="status">{status}</p>
       <div className="plan-note">
-        <p className="expl">
+        <p className="expl" lang={plan.lang}>
           <CoachText text={plan.text} matchFindingHref={href} />
         </p>
         <p className="aa-note">
@@ -137,11 +156,52 @@ export function PlanTab({ playerId, language }: Props) {
           {busy ? "Writing…" : "Write a new plan"}
         </button>
         {error ? (
-          <span className="meta" role="alert">{error}</span>
+          <span className="meta">{error}</span>
         ) : (
           <span className="meta">A new plan counts the matches you have added since and keeps what you ticked.</span>
         )}
       </div>
+
+      {earlier.length ? (
+        <details className="add-note">
+          <summary>Earlier plans</summary>
+          <div className="plan-earlier">
+            {earlier.map((p) => (
+              <details key={p.createdAt} className="add-note">
+                <summary>Plan from {dateTime(p.createdAt)}</summary>
+                <div className="plan-earlier">
+                  <div className="plan-note">
+                    <p className="expl" lang={p.lang}>
+                      <CoachText text={p.text} matchFindingHref={linkIn(p)} />
+                    </p>
+                  </div>
+                  {p.items.length ? (
+                    <ol className="plan-items">
+                      {p.items.map((i) => (
+                        <li key={i.detector}>
+                          <div className="plan-item-h">
+                            <h2>{i.label}</h2>
+                          </div>
+                          <p className="plan-evidence">
+                            In <span className="num">{i.matchesWith}</span> of your last{" "}
+                            <span className="num">{i.matchesTotal}</span> {i.matchesTotal === 1 ? "match" : "matches"}.
+                          </p>
+                          {i.drillTitle ? (
+                            <div className="plan-drill">
+                              <h3>Drill: {i.drillTitle}</h3>
+                              <p>{i.drillText}</p>
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                </div>
+              </details>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }

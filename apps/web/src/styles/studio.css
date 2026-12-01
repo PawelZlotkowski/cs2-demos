@@ -2126,10 +2126,23 @@ kbd {
   margin-bottom: var(--sp-2);
 }
 
+/* The round a turn was asked in: the thread runs across the whole match */
+.qa .qr {
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+/* From an Ask citation into Analysis, and back to that answer */
+.insight > .ans-back {
+  margin: 0 var(--sp-2) var(--sp-3);
+}
+
 .qa .aa {
   color: var(--text-2);
   font-size: var(--fs-15);
   line-height: var(--lh-prose);
+  white-space: pre-line; /* how-to answers come as numbered lines */
 }
 
 /* Ink, not the mistake red: red only ever means a player's mistake. */
@@ -2164,8 +2177,14 @@ kbd {
   text-align: left;
 }
 
+/* While an answer is being written: the server takes one question at a time */
+.q:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .q:hover {
+  .q:not(:disabled):hover {
     color: var(--text);
     background: var(--tint-2);
   }
@@ -2960,7 +2979,7 @@ kbd {
 }
 .mom[data-moment] .mom-n { grid-area: 1 / 1; padding: 0; font-size: var(--fs-16); font-weight: 600; color: var(--text-4); }
 .mom-meta { font-variant-numeric: normal; }
-.mom-clip { display: block; color: var(--good); font-weight: 600; }
+.mom-clip { display: block; color: var(--good-text); font-weight: 600; }
 /* The list scrolls, so an outset ring would be clipped to two arcs: draw it inside the row. */
 .rail .mom:focus-visible { outline-offset: -2px; }
 .mom[data-moment] .mom-title { grid-area: 1 / 2; }
@@ -3006,7 +3025,7 @@ kbd {
 .hud-slot i { height: 3px; border-radius: var(--r-pill); background: var(--stage-line); overflow: hidden; }
 .hud-slot i b { display: block; height: 100%; background: var(--side-t); }
 .hud-team[data-side="CT"] i b { background: var(--side-ct); }
-.hud-slot[data-dead="true"] { opacity: .55; }
+.hud-slot[data-dead="true"] { background: transparent; }
 .hud-slot[data-selected="true"] { box-shadow: inset 0 0 0 2px var(--stage-you); }
 .hud-score { display: flex; gap: var(--sp-2); align-items: center; text-align: center; line-height: 1; }
 .hud-score > b { font-size: var(--fs-20); }
@@ -3109,7 +3128,7 @@ kbd {
 .coach { border: 0; }
 .coach-body { padding: var(--sp-3); }
 .ask-ctx { display: none; }
-.ask-field { padding: var(--sp-1); box-shadow: var(--shadow-pill); }
+.ask-field { padding: var(--sp-1); box-shadow: 0 0 0 1px var(--border-control), var(--shadow-pill); }
 .ask-field .field { font-size: var(--fs-15); height: 38px; }
 .ask-send, .ask-send:disabled { display: grid; place-items: center; height: 36px; width: 36px; margin: 0; padding: 0 !important; border-radius: 50%; background: var(--text) !important; color: var(--surface-raised); }
 .ask-send:disabled { opacity: .35; cursor: default; }
@@ -3229,3 +3248,38 @@ kbd {
     display: inline-block;
   }
 }
+
+/* Studio replay ties (coach text to the replay): play-this-moment, picked-because line, evidence heading. */
+.moment-step { display: grid; gap: var(--sp-2); }
+.moment-step > .btn { justify-self: start; }
+.ins-why { margin: 0 var(--sp-2) var(--sp-2); line-height: var(--lh-ui); }
+.evidence-group:not(:has(.evidence-tiles)) { display: none; }
+/* End studio replay ties. */
+
+/* Coach text presentation (CoachText, CoachExplanation): a knowledge card's close control, and an
+   explanation in three labelled parts with "Next time" set apart as the takeaway. */
+.k-passage .k-close { display: block; margin-top: var(--sp-1); font-size: var(--fs-12); }
+.expl-parts p { margin: 0 0 var(--sp-3); }
+.expl-label { display: block; font: 600 var(--fs-12)/var(--lh-ui) var(--ui); color: var(--text-3); }
+.expl-parts .expl-next { margin: 0; padding: var(--sp-3); border-radius: var(--r-tile); background: var(--tint-1); color: var(--text); }
+/* End coach text presentation. */
+
+/* Laptop widths: the coach sheet stays docked beside the stage instead of hiding behind one button. */
+@media (min-width: 900px) and (max-width: 1180px) {
+  .studio, .studio.panel-off { grid-template-columns: minmax(0, 1fr) 340px; }
+  .studio > .rail { grid-column: 1 / -1; }
+  .studio > .ctx.sheet { position: static; width: auto; transform: none; visibility: visible; transition: none; z-index: auto; box-shadow: var(--shadow-sheet); }
+  .ctx-toggle { display: none !important; }
+}
+/* Phone peek: the start of the explanation, not the verifier note. */
+@media (max-width: 720px) {
+  .ctx:not(.open) .coach-expl > .source-tile { display: none; }
+  .ctx:not(.open) .coach-expl > .expl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; }
+  .ctx:not(.open) .expl-parts > :not(:first-child), .ctx:not(.open) .expl-parts .expl-label { display: none; }
+}
+/* End laptop widths and phone peek. */
+
+/* Contrast fixes (WCAG 2.1 AA): a dead player's HUD slot goes hollow and its cross dims; the name keeps
+   its full colour (6.9:1 on the stage). The dimmed cross stays at 3:1 or better. */
+.hud-slot[data-dead="true"] .hud-hp svg { opacity: .6; }
+/* End contrast fixes. */

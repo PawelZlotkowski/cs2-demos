@@ -85,7 +85,7 @@ Teams should buy together: all full-buy, all save, or all force. A single player
 ## Economy numbers
 
 Detectors: economy_mismatch.
-Rough CS2 values to reason about buys (check the current patch before quoting exact numbers): a full rifle buy with armour and grenades costs around 5000, a loss bonus that grows with consecutive losses, and a bonus for Ts who plant the bomb even if they lose. Kill rewards are larger for SMGs and shotguns than for rifles, which is why SMGs are common on force buys.
+At current prices a T full buy (AK-47, Kevlar with helmet, full utility) costs $4,800 and a CT full buy (M4, Kevlar with helmet, full utility, kit) $5,500. The loss bonus grows with consecutive losses up to $3,400, and Ts who plant but lose still get a $600 team award (cut from $800 on 23 May 2024). Most SMGs pay $600 per kill and the Nova, MAG-7 and Sawed-Off $900, against $300 for rifles, which is why SMGs are common on force buys and anti-ecos. Exact values are in the economy cards. Numbers checked 1 December 2026.
 
 ## Saving
 

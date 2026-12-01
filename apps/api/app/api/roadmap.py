@@ -176,6 +176,13 @@ def new_plan(player_id: str, lang: CoachLanguage = "en") -> PracticePlan:
     return plan
 
 
+@router.get("/players/{player_id}/plans", response_model=list[PracticePlan])
+def earlier_plans(player_id: str, lang: CoachLanguage = "en") -> list[PracticePlan]:
+    """Plans written before the current one, newest first, as they were saved."""
+    _require_player(player_id)
+    return [PracticePlan.model_validate(p) for p in extras().earlier_plans(player_id, lang)]
+
+
 @router.put("/players/{player_id}/plan/{detector}", response_model=PracticePlan)
 def tick_plan_item(player_id: str, detector: str, body: PlanTickRequest, lang: CoachLanguage = "en") -> PracticePlan:
     stored = extras().plan(player_id, lang)

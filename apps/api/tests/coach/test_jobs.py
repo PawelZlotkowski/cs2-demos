@@ -210,7 +210,7 @@ def test_explain_moment_with_tools(analysed, tmp_path):
     )
     expl = asyncio.run(jobs.explain(mid, pid, "m1", "en"))
     assert expl.source == "agent" and expl.verifier_errors == []
-    assert i["dry_peek"] in expl.finding_ids and expl.prompt_version == "explain_moment.v6"
+    assert i["dry_peek"] in expl.finding_ids and expl.prompt_version == "explain_moment.v7"
     assert repo.analysis.explanation(mid, pid, "m1", "en") == expl
     assert llm.requests[0]["thinking"] is False
     t = traces(tmp_path)[0]
@@ -344,6 +344,75 @@ def test_citing_knowledge_that_was_not_looked_up_fails(analysed, tmp_path):
     assert expl.source == "template" and any("K3" in e for e in expl.verifier_errors)
 
 
+# --- how-to questions answered from knowledge cards ---
+
+
+def _cards(question, map_name=None, k=5):
+    from app.rag.index import default_index
+
+    return default_index().search(question, map_name=map_name, k=k)
+
+
+def test_how_to_question_gets_cards_and_a_cited_answer_passes(analysed, tmp_path):
+    from app.coach.jobs import knowledge_in
+    from app.models.contracts import CoachAskRequest
+
+    _mid, pid = analysed
+    q = "How do I entry on Ancient?"
+    first, second = _cards(q)[:2]
+    assert first.map in ("de_ancient", "all")
+    # A short numbered sequence: step numbers are not facts and do not count as sentences
+    answer = f"1. Go in with a teammate right behind you [{first.id}].\n2. Use the utility your team throws for you [{second.id}]."
+    jobs, llm = jobs_with([answer], tmp_path)
+    out = asyncio.run(jobs.ask_across(pid, CoachAskRequest(question=q, language="en")))
+    assert out.source == "agent", out.errors
+    assert {first.id, second.id} <= set(out.citations)
+    prompt = llm.requests[0]["messages"][1]["content"]
+    assert "Knowledge cards for the question" in prompt and f'{{"id":"{first.id}","map":"{first.map}"' in prompt
+    assert "Sources:" not in prompt and "Keywords:" not in prompt
+    run_messages = traces(tmp_path)[0]["runs"][0]["messages"]
+    assert first.id in knowledge_in(run_messages)  # traced like a search_knowledge result
+    assert "search_knowledge" in {t["function"]["name"] for t in llm.requests[0]["tools"]}
+
+
+def test_uncited_advice_fails_and_no_notes_passes(analysed, tmp_path):
+    from app.coach.verify import NO_KNOWLEDGE_CITATION
+    from app.models.contracts import CoachAskRequest
+
+    _mid, pid = analysed
+    req = CoachAskRequest(question="How do I hold A site on Anubis?", language="en")
+    advice = "Hold the site from a safe angle and wait for your teammates before you peek."
+    jobs, llm = jobs_with([advice, advice], tmp_path)
+    out = asyncio.run(jobs.ask_across(pid, req))
+    assert out.source == "template" and NO_KNOWLEDGE_CITATION in out.errors
+    assert "no notes on that" in llm.requests[1]["messages"][-1]["content"]
+
+    jobs, _ = jobs_with(["The coach has no notes on that yet."], tmp_path)
+    out = asyncio.run(jobs.ask_across(pid, req))
+    assert out.source == "agent" and out.answer == "The coach has no notes on that yet."
+
+
+def test_polish_question_retrieves_map_cards(analysed, tmp_path):
+    from app.models.contracts import CoachAskRequest
+
+    _mid, pid = analysed
+    jobs, llm = jobs_with(["Trener nie ma notatek na ten temat."], tmp_path)
+    out = asyncio.run(jobs.ask_across(pid, CoachAskRequest(question="jak bronić B na Anubisie?", language="pl")))
+    assert out.source == "agent", out.errors
+    cards = [json.loads(line) for line in llm.requests[0]["messages"][1]["content"].splitlines() if line.startswith('{"id":"K')]
+    assert cards and any(c["map"] == "de_anubis" for c in cards)
+    assert all(c["map"] in ("de_anubis", "all") for c in cards)
+
+
+def test_studio_ask_gets_cards_for_the_round_side(analysed, tmp_path):
+    mid, pid = analysed
+    jobs, llm = jobs_with([good_text(mid, pid)], tmp_path)
+    out = asyncio.run(jobs.ask(mid, pid, AskRequest(question="What should I have done?", round=1, language="en")))
+    assert out.source == "agent", out.errors
+    prompt = llm.requests[0]["messages"][1]["content"]
+    assert prompt.index("Knowledge cards for the question") < prompt.index("Question: What should I have done?")
+
+
 def test_polish_kill_words_reach_only_polish_prompts():
     # 22 Nov: with the rule in every language, Gemma wrote "eliminacje" in English answers
     from app.coach.jobs import LANGUAGE_NOTES
@@ -353,3 +422,19 @@ def test_polish_kill_words_reach_only_polish_prompts():
         prompt = load_prompt(name)
         assert "eliminacje" not in prompt.render(language="English", language_notes=LANGUAGE_NOTES["en"])
         assert "eliminacje" in prompt.render(language="Polish", language_notes=LANGUAGE_NOTES["pl"])
+
+
+def test_is_howto_separates_general_questions_from_questions_about_the_round():
+    from app.coach.jobs import is_howto
+
+    howto = [
+        "How do I hold B site on Anubis?", "how do I entry A on anubis", "Jak bronić A na Ancient?",
+        "jak wejsc na B na ancient", "ile kasy po przegranej pistoletowce", "Kiedy powinienem rotować?",
+        "co rzucic zeby wejsc na B", "what does the entry fragger do",
+    ]
+    about_round = [
+        "Why did I die in this round?", "What should I have done differently here?", "Co zrobiłem źle w tej rundzie?",
+        "How could I have won this round?", "Jak powinienem to rozegrać?", "Czemu zginąłem?", "Explain F3",
+    ]
+    assert [q for q in howto if not is_howto(q)] == []
+    assert [q for q in about_round if is_howto(q)] == []

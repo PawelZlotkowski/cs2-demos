@@ -64,14 +64,18 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
 
   // Review progress (A09): a moment counts as seen once its explanation is on screen
   const shown = state.kind === "done" && !!momentId;
+  const parts = state.kind === "done" ? explanationParts(state.data.text) : null;
   useEffect(() => {
     if (!shown || !momentId) return;
     onSeen(momentId);
     void api.markSeen(matchId, momentId).catch(() => undefined);
   }, [shown, matchId, momentId, onSeen]);
 
+  const failed = state.kind === "error" ? `The explanation could not be loaded. ${state.message}` : "";
+  const lang = state.kind === "done" ? state.data.lang : undefined;
+
   return (
-    <section className="layer coach-expl" aria-live="polite">
+    <section className="layer coach-expl">
       {state.kind === "idle" ? (
         <button type="button" className="link" onClick={() => setRoundAsked(true)}>
           Explain round {round}
@@ -79,13 +83,21 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
       ) : state.kind === "loading" ? (
         <LoadingState label={momentId ? "Loading the moment explanation…" : "Explaining the round…"} />
       ) : state.kind === "error" ? (
-        <div><p role="alert">The explanation could not be loaded. {state.message}</p>
+        <div><p>{failed}</p>
           <button className="btn btn-line" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
       ) : (
         <>
-          <p className="expl">
-            <CoachText text={state.data.text} {...cites} />
-          </p>
+          {parts ? (
+            <div className="expl expl-parts">
+              <p><span className="expl-label">What happened</span><span lang={lang}><CoachText text={parts.happened} {...cites} /></span></p>
+              <p><span className="expl-label">Why it matters</span><span lang={lang}><CoachText text={parts.why} {...cites} /></span></p>
+              <p className="expl-next"><span className="expl-label">Next time</span><span lang={lang}><CoachText text={parts.next} {...cites} /></span></p>
+            </div>
+          ) : (
+            <p className="expl" lang={lang}>
+              <CoachText text={state.data.text} {...cites} />
+            </p>
+          )}
           {evidence}
           <div className="source-tile" data-checked={state.data.source === "agent" && !state.data.verifierErrors.length} title={state.data.model ?? undefined}>
             <span aria-hidden="true">
@@ -119,8 +131,20 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
           </select>
         </label>
       </details>
+      <p className="sr-only" role="status">
+        {state.kind === "loading" ? "The coach is thinking" : state.kind === "done" ? "Explanation ready" : failed}
+      </p>
     </section>
   );
+}
+
+// explain_moment.v7 writes three parts behind fixed English markers in every language; v6 text and templates have none
+const PARTS_RE = /^\s*What happened:\s*([\s\S]+?)\s*Why it matters:\s*([\s\S]+?)\s*Next time:\s*([\s\S]+?)\s*$/;
+
+/** The three parts of a v7 explanation, or null for text without all three markers in order. */
+export function explanationParts(text: string): { happened: string; why: string; next: string } | null {
+  const m = PARTS_RE.exec(text);
+  return m ? { happened: m[1], why: m[2], next: m[3] } : null;
 }
 
 /** "gemma-4-26b-a4b-it-ud-iq4_xs" → "Gemma 4 26B", "qwen3-14b-q4_k_m" → "Qwen3 14B"; the full id stays in the tile's title. */

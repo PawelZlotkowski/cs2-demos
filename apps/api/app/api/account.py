@@ -18,7 +18,7 @@ from app.admin.services import PROCESSING, delete_match_everything
 from app.auth.deps import audit, current_user
 from app.auth.store import users
 from app.core.config import settings
-from app.coach.evidence import answer_evidence_version
+from app.coach.evidence import answer_evidence_version, cited_matches
 from app.models.contracts import (
     FeedbackRequest,
     MatchPatch,
@@ -87,8 +87,30 @@ def ask_history(match_id: str, user: dict = Depends(current_user)) -> list[dict[
 
 @router.get("/players/{player_id}/ask-history")
 def ask_history_across(player_id: str, user: dict = Depends(current_user)) -> list[dict[str, Any]]:
-    return [a for a in users().asks(user["id"], limit=200, evidence_version=answer_evidence_version(None, player_id))
+    # The evidence version hashes the M1, M2, … numbering, so a row shown here was saved under today's refs
+    rows = [a for a in users().asks(user["id"], limit=200, evidence_version=answer_evidence_version(None, player_id))
             if a["matchId"] is None and a["playerId"] == player_id][:50]
+    return [{**a, **cited_matches(player_id, a["citations"])} for a in rows]
+
+
+@router.get("/users/me/asks")
+def my_asks(user: dict = Depends(current_user)) -> list[dict[str, Any]]:
+    """Every saved question of the caller, newest first; ``current`` says whether its citations still hold."""
+    rows = users().asks(user["id"], limit=300)[::-1]
+    versions = {key: answer_evidence_version(*key) for key in {(a["matchId"], a["playerId"]) for a in rows}}
+    records = {mid: repo.get(mid) for mid in {a["matchId"] for a in rows if a["matchId"]}}
+    out = []
+    for a in rows:
+        record = records.get(a["matchId"]) if a["matchId"] else None
+        row = {**a, "current": a["evidenceVersion"] == versions[(a["matchId"], a["playerId"])]}
+        if a["matchId"]:
+            row["matchExists"] = record is not None
+            row["current"] = row["current"] and record is not None
+            row["map"] = ((record or {}).get("match") or {}).get("map")
+        elif row["current"]:
+            row.update(cited_matches(a["playerId"], a["citations"]))
+        out.append(row)
+    return out
 
 
 # --- feedback (A10) ---

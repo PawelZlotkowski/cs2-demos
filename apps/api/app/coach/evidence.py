@@ -19,3 +19,23 @@ def answer_evidence_version(match_id: str | None, player_id: str) -> str:
     values.append(('knowledge', default_index().evidence_version()))
     values.append(('answer-policy-v2', load_prompt('answer_question').version, load_prompt('answer_across').version))
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+def cited_matches(player_id: str, citations: list[str]) -> dict:
+    """For the [M2:F3] an answer cites: ``matches`` ("M2" -> match id) and ``citedFindings``
+    ("M2:F3" -> map, round and when the match was added), so its chip can say which match and round."""
+    from app.services.progress import added_when  # imported here: progress pulls in the coach review modules
+
+    refs = player_match_refs(player_id)
+    matches: dict[str, str] = {}
+    cited: dict[str, dict] = {}
+    for c in citations:
+        ref, _, fid = c.partition(":")
+        if not fid.startswith("F") or ref not in refs:
+            continue
+        matches[ref] = refs[ref]
+        finding = next((f for f in repo.analysis.findings(refs[ref], player_id) if f.id == fid), None)
+        if finding:
+            record = repo.get(refs[ref]) or {}
+            cited[c] = {"map": (record.get("match") or {}).get("map"), "round": finding.round, "when": added_when(record)}
+    return {"matches": dict(sorted(matches.items())), "citedFindings": cited}

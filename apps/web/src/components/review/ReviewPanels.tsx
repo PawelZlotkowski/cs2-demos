@@ -47,7 +47,7 @@ function CoachBlock({
   cites: CiteHandlers;
 }) {
   return (
-    <section className="layer coach-expl" aria-live="polite">
+    <section className="layer coach-expl">
       <div className="coach-expl-h">
         <h3>{title}</h3>
         <label className="lang-pick">
@@ -64,15 +64,18 @@ function CoachBlock({
       {state.kind === "loading" ? (
         <LoadingState label={loadingText} />
       ) : state.kind === "error" ? (
-        <div><p role="alert">{state.message}</p><button className="btn btn-line" onClick={state.retry}>Try again</button></div>
+        <div><p>{state.message}</p><button className="btn btn-line" onClick={state.retry}>Try again</button></div>
       ) : (
         <>
-          <p className="expl">
+          <p className="expl" lang={state.data.lang}>
             <CoachText text={state.data.text} {...cites} />
           </p>
           <p className="expl-note">{sourceNote(state.data)}</p>
         </>
       )}
+      <p className="sr-only" role="status">
+        {state.kind === "loading" ? "The coach is thinking" : state.kind === "done" ? "Explanation ready" : state.message}
+      </p>
     </section>
   );
 }

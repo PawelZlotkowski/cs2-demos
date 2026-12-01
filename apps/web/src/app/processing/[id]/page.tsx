@@ -70,6 +70,7 @@ function ProcessingMatch({ id }: { id: string }) {
   const previous = useRef<StatusResponse | null>(null);
   const [observed, setObserved] = useState<StageObservations>({});
   const [pollError, setPollError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
   const [pollKey, setPollKey] = useState(0);
   const [match, setMatch] = useState<Match | null>(null);
   const [players, setPlayers] = useState<PickerPlayer[] | null>(null);
@@ -116,7 +117,8 @@ function ProcessingMatch({ id }: { id: string }) {
         if (!live) return;
         const message = e instanceof Error ? e.message : "Unable to reach the API.";
         setPollError(message);
-        if (!isNotFound(message)) timer = setTimeout(poll, 1500);
+        setGone(isNotFound(e));
+        if (!isNotFound(e)) timer = setTimeout(poll, 1500);
       }
     }
     void poll();
@@ -210,7 +212,7 @@ function ProcessingMatch({ id }: { id: string }) {
     }
   }
 
-  if (isNotFound(pollError)) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
+  if (gone) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
   const mapLabel = match?.mapName || match?.map;
   const rawMap = mapLabel && mapLabel !== "…" ? mapLabel : null;
   const map = rawMap && (getMapMeta(rawMap) ?? getMapMeta(`de_${rawMap.toLowerCase()}`));
