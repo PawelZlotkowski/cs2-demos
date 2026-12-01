@@ -127,6 +127,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const [roundId, setRoundId] = useState<string | null>(null);
   const [replay, setReplay] = useState<RoundReplay | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false); // the match load answered 404
   const [matchAttempt, setMatchAttempt] = useState(0);
   const [roundAttempt, setRoundAttempt] = useState(0);
   const [analysisFailed, setAnalysisFailed] = useState(false);
@@ -194,6 +195,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
     setAnalysisFailed(false);
     setMatch(null);
     setLoadError(null);
+    setGone(false);
     setRounds([]);
     setRoundId(null);
     setReplay(null);
@@ -267,7 +269,10 @@ function StudioMatch({ matchId }: { matchId: string }) {
         } else if (rs.length) setRoundId(rs[0].id);
 
       } catch (e) {
-        if (!cancelled) setLoadError(e instanceof Error ? e.message : "Failed to load.");
+        if (!cancelled) {
+          setLoadError(e instanceof Error ? e.message : "Failed to load.");
+          setGone(isNotFound(e));
+        }
       } finally {
         if (!cancelled) setLoadingMatch(false);
       }
@@ -1081,7 +1086,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
     <LoadingState label="Loading review moments…" /><LoadingState shape="stage" label="Loading the replay…" />
     <LoadingState label="Loading coach analysis…" />
   </main>;
-  if (!match && isNotFound(loadError)) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
+  if (!match && gone) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
   if (!match || !rounds.length) {
     const failed = match?.status === "failed";
     const processing = match && !failed && !REPLAY_READY_STATUSES.has(match.status);

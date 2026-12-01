@@ -71,8 +71,11 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
     void api.markSeen(matchId, momentId).catch(() => undefined);
   }, [shown, matchId, momentId, onSeen]);
 
+  const failed = state.kind === "error" ? `The explanation could not be loaded. ${state.message}` : "";
+  const lang = state.kind === "done" ? state.data.lang : undefined;
+
   return (
-    <section className="layer coach-expl" aria-live="polite">
+    <section className="layer coach-expl">
       {state.kind === "idle" ? (
         <button type="button" className="link" onClick={() => setRoundAsked(true)}>
           Explain round {round}
@@ -80,18 +83,18 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
       ) : state.kind === "loading" ? (
         <LoadingState label={momentId ? "Loading the moment explanation…" : "Explaining the round…"} />
       ) : state.kind === "error" ? (
-        <div><p role="alert">The explanation could not be loaded. {state.message}</p>
+        <div><p>{failed}</p>
           <button className="btn btn-line" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
       ) : (
         <>
           {parts ? (
             <div className="expl expl-parts">
-              <p><span className="expl-label">What happened</span><CoachText text={parts.happened} {...cites} /></p>
-              <p><span className="expl-label">Why it matters</span><CoachText text={parts.why} {...cites} /></p>
-              <p className="expl-next"><span className="expl-label">Next time</span><CoachText text={parts.next} {...cites} /></p>
+              <p><span className="expl-label">What happened</span><span lang={lang}><CoachText text={parts.happened} {...cites} /></span></p>
+              <p><span className="expl-label">Why it matters</span><span lang={lang}><CoachText text={parts.why} {...cites} /></span></p>
+              <p className="expl-next"><span className="expl-label">Next time</span><span lang={lang}><CoachText text={parts.next} {...cites} /></span></p>
             </div>
           ) : (
-            <p className="expl">
+            <p className="expl" lang={lang}>
               <CoachText text={state.data.text} {...cites} />
             </p>
           )}
@@ -128,6 +131,9 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
           </select>
         </label>
       </details>
+      <p className="sr-only" role="status">
+        {state.kind === "loading" ? "The coach is thinking" : state.kind === "done" ? "Explanation ready" : failed}
+      </p>
     </section>
   );
 }

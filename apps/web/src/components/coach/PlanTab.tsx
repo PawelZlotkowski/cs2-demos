@@ -26,6 +26,8 @@ export function PlanTab({ playerId, language }: Props) {
   const [plan, setPlan] = useState<PracticePlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Read out by the one live node: only for a plan asked for here, not the one that loads with the tab
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -45,10 +47,14 @@ export function PlanTab({ playerId, language }: Props) {
   async function renew() {
     setBusy(true);
     setError(null);
+    setStatus("The coach is thinking");
     try {
       setPlan(await api.newPlan(playerId, language));
+      setStatus("Plan ready");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The coach did not answer.");
+      const msg = e instanceof Error ? e.message : "The coach did not answer.";
+      setError(msg);
+      setStatus(msg);
     } finally {
       setBusy(false);
     }
@@ -59,7 +65,9 @@ export function PlanTab({ playerId, language }: Props) {
     try {
       setPlan(await api.tickPlan(playerId, i.detector, done, language));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save that.");
+      const msg = e instanceof Error ? e.message : "Unable to save that.";
+      setError(msg);
+      setStatus(msg);
     }
   }
 
@@ -79,9 +87,10 @@ export function PlanTab({ playerId, language }: Props) {
   if (!plan) return <LoadingState label="Loading the practice plan…" />;
 
   return (
-    <section className="plan" aria-live="polite">
+    <section className="plan">
+      <p className="sr-only" role="status">{status}</p>
       <div className="plan-note">
-        <p className="expl">
+        <p className="expl" lang={plan.lang}>
           <CoachText text={plan.text} matchFindingHref={href} />
         </p>
         <p className="aa-note">
@@ -137,7 +146,7 @@ export function PlanTab({ playerId, language }: Props) {
           {busy ? "Writing…" : "Write a new plan"}
         </button>
         {error ? (
-          <span className="meta" role="alert">{error}</span>
+          <span className="meta">{error}</span>
         ) : (
           <span className="meta">A new plan counts the matches you have added since and keeps what you ticked.</span>
         )}

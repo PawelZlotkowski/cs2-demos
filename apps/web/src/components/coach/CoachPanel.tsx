@@ -22,6 +22,8 @@ type Turn = {
   source?: "agent" | "template";
   /** Ask history id once stored: feedback attaches to it */
   messageId?: number | null;
+  /** Language the answer was asked in; a restored row without one reads in the current coach language */
+  lang?: string;
 };
 
 type Props = CiteHandlers & {
@@ -95,6 +97,8 @@ export function CoachPanel({
 }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
+  // Read out by the one live node: thinking, ready or the error; never the restored history
+  const [status, setStatus] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
   const aborts = useRef(new Map<number, AbortController>());
@@ -124,6 +128,7 @@ export function CoachPanel({
             steps: [],
             source: r.source === "agent" || r.source === "template" ? r.source : undefined,
             messageId: r.id,
+            lang: r.lang ?? undefined,
           }));
         setTurns((ts) => [...earlier, ...ts]);
       })
@@ -148,8 +153,10 @@ export function CoachPanel({
   }, [visible, turns.length, focusTurn]);
 
   const patch = (id: number, f: (x: Turn) => Turn) => setTurns((ts) => ts.map((x) => (x.id === id ? f(x) : x)));
-  const fail = (id: number, msg: string) =>
+  const fail = (id: number, msg: string) => {
     patch(id, (x) => ({ ...x, a: msg, pending: false, error: true }));
+    setStatus(msg);
+  };
 
   // The server answers one question per user at a time
   const busy = turns.some((x) => x.pending);
@@ -160,7 +167,8 @@ export function CoachPanel({
     onAsk();
     setDraft("");
     const id = nextId.current++;
-    setTurns((ts) => [...ts, { id, round, q: question, a: "", pending: true, steps: [] }]);
+    setTurns((ts) => [...ts, { id, round, q: question, a: "", pending: true, steps: [], lang: language }]);
+    setStatus("The coach is thinking");
     const ctl = new AbortController();
     aborts.current.set(id, ctl);
     let answered = false;
@@ -176,6 +184,7 @@ export function CoachPanel({
           } else if (ev.event === "answer") {
             answered = true;
             patch(id, (x) => ({ ...x, a: ev.data.answer, pending: false, source: ev.data.source, verified: ev.data.verified, messageId: ev.data.messageId }));
+            setStatus("Answer ready");
           } else {
             answered = true;
             fail(id, ev.data.detail);
@@ -217,7 +226,8 @@ export function CoachPanel({
 
   return (
     <div className="coach" id="coach" role="tabpanel" aria-labelledby="tab-ask">
-      <div className="thread" ref={threadRef} aria-live="polite">
+      <p className="sr-only" role="status">{status}</p>
+      <div className="thread" ref={threadRef}>
         {turns.length ? null : (
           <p className="thread-empty">Questions about this match collect here. Answers cite the findings and times they use.</p>
         )}
@@ -225,11 +235,11 @@ export function CoachPanel({
           <div className="qa" key={x.id} data-turn={x.id}>
             {x.round != null ? <div className="qr">Round {x.round}</div> : null}
             <div className="qq">{x.q}</div>
-            <div className={`aa${x.error ? " err" : ""}`}>
+            <div className={`aa${x.error ? " err" : ""}`} lang={x.pending || x.error ? undefined : (x.lang ?? language)}>
               {x.pending ? (
                 <span className="thinking">{x.steps.length ? `${x.steps[x.steps.length - 1]}…` : "Thinking…"}</span>
               ) : x.error ? (
-                <><p role="status">{x.a}</p><button className="btn btn-line" disabled={busy} onClick={() => void ask(x.q)}>Ask again</button></>
+                <><p>{x.a}</p><button className="btn btn-line" disabled={busy} onClick={() => void ask(x.q)}>Ask again</button></>
               ) : (
                 <CoachText
                   text={x.a}

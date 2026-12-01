@@ -3263,3 +3263,18 @@ kbd {
 .expl-label { display: block; font: 600 var(--fs-12)/var(--lh-ui) var(--ui); color: var(--text-3); }
 .expl-parts .expl-next { margin: 0; padding: var(--sp-3); border-radius: var(--r-tile); background: var(--tint-1); color: var(--text); }
 /* End coach text presentation. */
+
+/* Laptop widths: the coach sheet stays docked beside the stage instead of hiding behind one button. */
+@media (min-width: 900px) and (max-width: 1180px) {
+  .studio, .studio.panel-off { grid-template-columns: minmax(0, 1fr) 340px; }
+  .studio > .rail { grid-column: 1 / -1; }
+  .studio > .ctx.sheet { position: static; width: auto; transform: none; visibility: visible; transition: none; z-index: auto; box-shadow: var(--shadow-sheet); }
+  .ctx-toggle { display: none !important; }
+}
+/* Phone peek: the start of the explanation, not the verifier note. */
+@media (max-width: 720px) {
+  .ctx:not(.open) .coach-expl > .source-tile { display: none; }
+  .ctx:not(.open) .coach-expl > .expl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; }
+  .ctx:not(.open) .expl-parts > :not(:first-child), .ctx:not(.open) .expl-parts .expl-label { display: none; }
+}
+/* End laptop widths and phone peek. */

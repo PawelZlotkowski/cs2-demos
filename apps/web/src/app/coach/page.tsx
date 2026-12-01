@@ -68,6 +68,8 @@ type Turn = {
   cardsOnly?: boolean;
   /** Cited match refs ("M2") to match ids, from the answer event or the history row. */
   matches: Record<string, string>;
+  /** Language the answer was asked in; a restored row without one reads in the current coach language */
+  lang?: string;
 };
 
 const onlyCards = (citations: string[]) => citations.length > 0 && citations.every((c) => c.startsWith("K"));
@@ -80,6 +82,8 @@ export default function CoachPage() {
   const [language, setLanguage] = useCoachLanguage();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
+  // Read out by the one live node: thinking, ready or the error; never the restored history
+  const [status, setStatus] = useState("");
   const nextId = useRef(1);
   const aborts = useRef(new Map<number, AbortController>());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -126,6 +130,7 @@ export default function CoachPage() {
             verified: r.source === "agent",
             cardsOnly: onlyCards(r.citations),
             matches: r.matches ?? {},
+            lang: r.lang ?? undefined,
           }));
         setTurns((ts) => [...earlier, ...ts]);
       })
@@ -160,6 +165,7 @@ export default function CoachPage() {
     aborts.current.clear();
     pick(id);
     setTurns([]);
+    setStatus("");
   }
 
   const patch = (id: number, f: (x: Turn) => Turn) => setTurns((ts) => ts.map((x) => (x.id === id ? f(x) : x)));
@@ -172,11 +178,15 @@ export default function CoachPage() {
     if (!question || !playerId || busy) return;
     setDraft("");
     const id = nextId.current++;
-    setTurns((ts) => [...ts, { id, q: question, a: "", pending: true, steps: [], matches: {} }]);
+    setTurns((ts) => [...ts, { id, q: question, a: "", pending: true, steps: [], matches: {}, lang: language }]);
+    setStatus("The coach is thinking");
     const ctl = new AbortController();
     aborts.current.set(id, ctl);
     let answered = false;
-    const fail = (msg: string) => patch(id, (x) => ({ ...x, a: msg, pending: false, error: true }));
+    const fail = (msg: string) => {
+      patch(id, (x) => ({ ...x, a: msg, pending: false, error: true }));
+      setStatus(msg);
+    };
     try {
       await api.askAcross(
         playerId,
@@ -196,6 +206,7 @@ export default function CoachPage() {
               cardsOnly: onlyCards(ev.data.citations),
               matches: ev.data.matches ?? {},
             }));
+            setStatus("Answer ready");
           } else {
             answered = true;
             fail(ev.data.detail);
@@ -216,6 +227,7 @@ export default function CoachPage() {
   function stop(id: number) {
     aborts.current.get(id)?.abort();
     patch(id, (x) => ({ ...x, a: "Answer stopped.", pending: false, error: true }));
+    setStatus("Answer stopped.");
   }
 
   function onSubmit(e: FormEvent) {
@@ -314,7 +326,8 @@ export default function CoachPage() {
             <PlanTab playerId={playerId} language={language} />
           ) : (
           <>
-          <section className="page-thread" aria-live="polite" aria-label="Questions and answers">
+          <p className="sr-only" role="status">{status}</p>
+          <section className="page-thread" aria-label="Questions and answers">
             {turns.length ? null : (
               <p className="thread-empty">
                 Ask about a habit across your matches, or how to play a site, a role or the economy. Habits show
@@ -324,11 +337,11 @@ export default function CoachPage() {
             {turns.map((x, i) => (
               <div className="qa" key={x.id} ref={i === turns.length - 1 ? lastRef : undefined}>
                 <div className="qq">{x.q}</div>
-                <div className={`aa${x.error ? " err" : ""}`}>
+                <div className={`aa${x.error ? " err" : ""}`} lang={x.pending || x.error ? undefined : (x.lang ?? language)}>
                   {x.pending ? (
                     <span className="thinking">{x.steps.length ? `${x.steps[x.steps.length - 1]}…` : "Thinking…"}</span>
                   ) : x.error ? (
-                    <><p role="alert">{x.a}</p><button className="btn btn-line" disabled={busy} onClick={() => void ask(x.q)}>Ask again</button></>
+                    <><p>{x.a}</p><button className="btn btn-line" disabled={busy} onClick={() => void ask(x.q)}>Ask again</button></>
                   ) : (
                     <CoachText
                       text={x.a}

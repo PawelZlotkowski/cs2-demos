@@ -91,20 +91,46 @@ export class ApiError extends Error {
 /** Fired on a 401, so the auth gate can send the person to the sign-in page. */
 export const UNAUTHORIZED_EVENT = "rr:unauthorized";
 
+const UNREACHABLE = "The server could not be reached. Check your connection and try again.";
+
+/** A sentence for the person: the API's own string detail, else one by status (never "[object Object]" or a status text). */
+function plainError(status: number, detail: unknown): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (status === 422 && Array.isArray(detail)) {
+    const msgs = detail.map((d: { msg?: unknown }) => d?.msg).filter((m): m is string => typeof m === "string" && !!m);
+    if (msgs.length) return `Check the input: ${msgs.join("; ")}.`;
+  }
+  if (status === 401) return "Sign in first.";
+  if (status === 403) return "You do not have access to that.";
+  if (status === 404) return "That was not found.";
+  if (status === 429) return "Too many requests. Try again in a moment.";
+  if (status >= 500) return "The server could not be reached. Try again in a moment.";
+  return "That did not work. Try again.";
+}
+
 async function errorOf(res: Response): Promise<ApiError> {
-  let detail = res.statusText;
+  let detail: unknown;
   try {
-    const body = (await res.json()) as { detail?: string };
-    if (body.detail) detail = body.detail;
+    detail = ((await res.json()) as { detail?: unknown }).detail;
   } catch {
     /* ignore */
   }
   if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-  return new ApiError(detail, res.status);
+  return new ApiError(plainError(res.status, detail), res.status);
+}
+
+/** fetch, with a dropped network as a plain ApiError (status 0); an abort stays an abort so Stop keeps working. */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    if (init.signal?.aborted) throw e;
+    throw new ApiError(UNREACHABLE, 0);
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await send(`${API_URL}${path}`, {
     ...init,
     credentials: "same-origin",
     headers: {
@@ -145,7 +171,9 @@ export const api = {
           if (typeof body?.id === "string" && body.id.trim()) resolve(body);
           else reject(new Error("The server did not confirm the match. Check your match library before trying again."));
         }
-        else reject(new Error(body?.detail ?? (xhr.statusText || "Unable to upload the demo. Check it is a .dem or .dem.zst file and try again.")));
+        else if (typeof body?.detail === "string" && body.detail) reject(new Error(body.detail));
+        else if (xhr.status >= 500) reject(new Error(plainError(xhr.status, null)));
+        else reject(new Error("Unable to upload the demo. Check it is a .dem or .dem.zst file and try again."));
       };
       xhr.onerror = () => reject(new Error("The upload stopped. Check that the API is running."));
       xhr.send(form);
@@ -440,7 +468,7 @@ async function streamAsk(
   onEvent: (e: AskEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await send(`${API_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify(body),
@@ -454,7 +482,9 @@ async function streamAsk(
   const decoder = new TextDecoder();
   let buf = "";
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch((e: unknown) => {
+      throw signal?.aborted ? e : new ApiError(UNREACHABLE, 0);
+    });
     if (value) buf += decoder.decode(value, { stream: !done });
     let cut = buf.indexOf("\n\n");
     while (cut >= 0) {
