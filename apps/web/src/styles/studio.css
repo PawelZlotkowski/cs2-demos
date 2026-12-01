@@ -2126,6 +2126,18 @@ kbd {
   margin-bottom: var(--sp-2);
 }
 
+/* The round a turn was asked in: the thread runs across the whole match */
+.qa .qr {
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+/* From an Ask citation into Analysis, and back to that answer */
+.insight > .ans-back {
+  margin: 0 var(--sp-2) var(--sp-3);
+}
+
 .qa .aa {
   color: var(--text-2);
   font-size: var(--fs-15);
@@ -2165,8 +2177,14 @@ kbd {
   text-align: left;
 }
 
+/* While an answer is being written: the server takes one question at a time */
+.q:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .q:hover {
+  .q:not(:disabled):hover {
     color: var(--text);
     background: var(--tint-2);
   }

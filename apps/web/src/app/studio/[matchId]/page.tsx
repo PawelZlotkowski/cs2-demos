@@ -152,6 +152,14 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const pendingFinding = useRef<string | null>(null);
   const [whole, setWhole] = useState(false);
   const [asking, setAsking] = useState(false);
+  /** The Ask turn whose finding or moment citation moved the sheet to Analysis; offers the way back. */
+  const [answerBack, setAnswerBack] = useState<number | null>(null);
+  /** The viewer opens Ask themselves: the newest turn shows and the way back is no longer needed. */
+  const openAsk = () => {
+    setAsking(true);
+    setExtraTab(null);
+    setAnswerBack(null);
+  };
   // The Round and Notes tabs (doc 29 R04, R08) take the panel's place; the ask bar stays under them
   const [extraTab, setExtraTab] = useState<"round" | "notes" | null>(null);
   const [analysis, setAnalysis] = useState<PlayerAnalysisView | null>(null);
@@ -804,8 +812,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
         stepRound(1);
       } else if (e.key === "/") {
         e.preventDefault();
-        setAsking(true);
-        setExtraTab(null);
+        openAsk();
         if (!panelOn) setPanelOn(true);
         setCtxOpen(window.matchMedia("(max-width: 1180px)").matches);
         window.setTimeout(() => askRef.current?.focus(), 0);
@@ -1562,6 +1569,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               onClick={() => {
                 setAsking(false);
                 setExtraTab(null);
+                setAnswerBack(null);
               }}
             >
               Analysis
@@ -1573,10 +1581,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               tabIndex={asking && !extraTab ? 0 : -1}
               aria-selected={asking && !extraTab}
               aria-controls="coach"
-              onClick={() => {
-                setAsking(true);
-                setExtraTab(null);
-              }}
+              onClick={openAsk}
             >
               Ask
             </button>
@@ -1634,6 +1639,19 @@ function StudioMatch({ matchId }: { matchId: string }) {
         <div className="insight" id="insight" role="tabpanel" aria-labelledby="tab-insight" ref={insightRef}
           data-review={review ?? undefined}
         >
+          {answerBack != null && !asking && !extraTab ? (
+            <button
+              type="button"
+              className="btn btn-line ans-back"
+              onClick={() => {
+                // Keeps answerBack so the thread opens on that answer; the Analysis tab or opening Ask clears it
+                setAsking(true);
+                document.getElementById("tab-ask")?.focus();
+              }}
+            >
+              Back to the answer
+            </button>
+          ) : null}
           {review === "overview" && analysis ? (
             <ReviewOverview
               matchId={matchId}
@@ -1971,7 +1989,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
 
         {activeRound ? (
           <CoachPanel
-            key={activeRound.id}
+            key={matchId}
             matchId={matchId}
             playerId={analysis?.playerId ?? null}
             round={activeRound.number}
@@ -1989,8 +2007,12 @@ function StudioMatch({ matchId }: { matchId: string }) {
                   ? "Ask about this moment"
                   : `What decided round ${activeRound.number}?`
             }
-            onAsk={() => {
-              setAsking(true);
+            onAsk={openAsk}
+            visible={asking && !extraTab}
+            focusTurn={answerBack}
+            onCiteAway={(turnId) => {
+              setAnswerBack(turnId);
+              setAsking(false);
               setExtraTab(null);
             }}
             {...coachCites}

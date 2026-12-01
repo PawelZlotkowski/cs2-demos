@@ -51,6 +51,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <div className="bar-match glass" id="bar-match" />
               <div className="bar-actions">
                 <SystemNotice />
+                <Link href="/coach#ask" className="btn btn-line bar-add bar-ask" aria-label="Ask the coach">
+                  <svg className="bar-add-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                  </svg>
+                  <span>Ask the coach</span>
+                </Link>
                 <Link href="/upload" className="btn btn-fill bar-add" aria-label="Add match">
                   <svg className="bar-add-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

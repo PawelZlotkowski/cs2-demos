@@ -474,6 +474,7 @@ async def ask_coach(match_id: str, player_id: str, body: AskRequest, request: Re
         f"{match_id} / {player_id}",
         job=AskJob("ask", current_user(request), match_id, player_id, body.question, body.language,
                    answer_evidence_version(match_id, player_id), body.round),
+        request=request,
     )
 
 
@@ -499,6 +500,7 @@ async def ask_coach_across(player_id: str, body: CoachAskRequest, request: Reque
         extra,
         job=AskJob("ask_across", current_user(request), None, player_id, body.question, body.language,
                    answer_evidence_version(None, player_id)),
+        request=request,
     )
 
 
@@ -514,22 +516,43 @@ class AskJob:
     round: int | None = None
 
 
-def _ask_stream(run, label: str, extra=None, *, job: AskJob) -> StreamingResponse:
-    """Waits for the GPU queue (one Ask per user), streams, and keeps the question and answer (A09)."""
+def _ask_stream(run, label: str, extra=None, *, job: AskJob, request: Request) -> StreamingResponse:
+    """Waits for the GPU queue (one Ask per user), streams, and keeps the question and answer (A09).
+
+    When the client goes away before the answer (Stop, a closed tab), the question is abandoned: a
+    queued job is cancelled; a running one stops at its next tool step, because the model call in
+    flight runs in a worker thread and cannot be interrupted. Either way the user's Ask lock is
+    released at once, so the next question queues behind it, and nothing is saved to history.
+    """
     user_id = job.user["id"]
     if gpu.has_ask(user_id):
         raise HTTPException(status_code=429, detail="The coach is still answering your last question.")
     queue: asyncio.Queue[str | None] = asyncio.Queue()
+    held: list = []  # the GPU job once it started
+    abandoned = False
 
     async def on_step(step: dict) -> None:
+        if abandoned:
+            raise asyncio.CancelledError  # stop the agent between model calls; the GPU slot is freed on the way out
         await queue.put(_sse("step", {"tool": step["tool"], "ms": step["ms"], "error": step["error"]}))
+
+    def abandon(task: asyncio.Task) -> None:
+        nonlocal abandoned
+        abandoned = True
+        if held:
+            held[0].user_id = None  # no longer counts as this user's Ask, but keeps the GPU until it stops
+        else:
+            task.cancel()  # still waiting for the GPU: aslot marks it cancelled
 
     async def work() -> None:
         try:
             async with gpu.aslot(job.kind, match_id=job.match_id, player_id=job.player_id, user_id=user_id) as slot:
+                held.append(slot)
                 if slot.started_at and slot.started_at - slot.created_at > 1:
                     await on_step({"tool": "queue", "ms": int((slot.started_at - slot.created_at) * 1000), "error": None})
                 outcome = await run(on_step)
+            if abandoned:
+                return
             # An answer that cites only knowledge cards (a how-to answer) does not depend on match evidence;
             # without this a match being analysed in the background threw away every Coach page answer.
             match_free = all(c.startswith("K") for c in outcome.citations) and (
@@ -570,11 +593,25 @@ def _ask_stream(run, label: str, extra=None, *, job: AskJob) -> StreamingRespons
 
     async def events():
         task = asyncio.create_task(work())
+        finished = False
         try:
-            while (item := await queue.get()) is not None:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), 1)
+                except TimeoutError:
+                    # Nothing is sent while the model thinks, so a closed connection only shows when asked
+                    if await request.is_disconnected():
+                        return
+                    continue
+                if item is None:
+                    finished = True
+                    return
                 yield item
         finally:
-            await task
+            if finished:
+                await task
+            else:
+                abandon(task)
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 

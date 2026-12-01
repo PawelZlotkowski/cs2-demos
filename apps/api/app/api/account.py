@@ -19,6 +19,7 @@ from app.auth.deps import audit, current_user
 from app.auth.store import users
 from app.core.config import settings
 from app.coach.evidence import answer_evidence_version
+from app.coach.tools import player_match_refs
 from app.models.contracts import (
     FeedbackRequest,
     MatchPatch,
@@ -87,8 +88,12 @@ def ask_history(match_id: str, user: dict = Depends(current_user)) -> list[dict[
 
 @router.get("/players/{player_id}/ask-history")
 def ask_history_across(player_id: str, user: dict = Depends(current_user)) -> list[dict[str, Any]]:
-    return [a for a in users().asks(user["id"], limit=200, evidence_version=answer_evidence_version(None, player_id))
+    # The evidence version hashes the M1, M2, … numbering, so a row shown here was saved under today's refs
+    refs = player_match_refs(player_id)
+    rows = [a for a in users().asks(user["id"], limit=200, evidence_version=answer_evidence_version(None, player_id))
             if a["matchId"] is None and a["playerId"] == player_id][:50]
+    return [{**a, "matches": {r: refs[r] for c in a["citations"] if ":F" in c and (r := c.split(":", 1)[0]) in refs}}
+            for a in rows]
 
 
 # --- feedback (A10) ---

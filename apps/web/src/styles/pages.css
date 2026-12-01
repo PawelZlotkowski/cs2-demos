@@ -195,10 +195,40 @@ code {
   background: linear-gradient(transparent, var(--surface-page) var(--sp-4));
 }
 
-/* On the bone ground the suggestions are light porcelain pills, not wells. */
+/* On the bone ground the suggestions are light porcelain pills, not wells, wrapping in compact rows. */
+.page-ask .qs {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page-ask .meta {
+  margin: 0 0 var(--sp-1);
+}
+
 .page-ask .q {
+  width: auto;
   background: var(--glass-bg);
   box-shadow: var(--glass-edge);
+}
+
+/* "Ask the coach" in the top bar: secondary to Add match, left out on the Coach page itself */
+.shell:has(.page-coach) .bar-ask {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .btn.bar-ask {
+    width: var(--bar);
+    padding: 0;
+  }
+
+  .bar-ask span {
+    display: none;
+  }
+
+  .bar-ask .bar-add-icon {
+    display: block;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

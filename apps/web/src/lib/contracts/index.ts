@@ -865,6 +865,8 @@ export interface AskHistoryItem {
   createdAt: string;
   /** Studio round the question was asked in; null for answers saved before per-round threads */
   round?: number | null;
+  /** Coach page rows only: cited match refs ("M2") to match ids */
+  matches?: Record<string, string>;
 }
 
 export interface FeedbackItem {
