@@ -129,6 +129,29 @@ def citations_in(text: str) -> list[str]:
     return out
 
 
+ROUND_NAMED_RE = re.compile(r"\b(?:rounds?|rund\w*|rondes?)\s+(\d{1,2})\b|\b(\d{1,2})\.?\s+(?:round|rund\w*|ronde)\b", re.I)
+
+
+def _round_mismatches(text: str, ctx: VerifyContext) -> list[str]:
+    """A round named just before a finding citation must be that finding's round. Live Gemma wrote
+    "in T upper during round 3 [M7:F6]" with F6 in round 18: right place, wrong finding."""
+    errors: list[str] = []
+    last = 0
+    for m in CITATION_RE.finditer(text):
+        # Only the part of the sentence that leads up to this citation
+        segment = SENTENCE_RE.split(text[last:m.start()])[-1]
+        last = m.end()
+        ids = [c for c in citations_in(m.group(0)) if is_finding_token(c) and c in ctx.findings]
+        named = {int(a or b) for a, b in ROUND_NAMED_RE.findall(segment)}
+        rounds = {ctx.findings[c].round for c in ids}
+        if ids and named and not named & rounds:
+            errors.append(
+                f"The text says round {', '.join(map(str, sorted(named)))} but [{', '.join(ids)}] is from round "
+                f"{', '.join(map(str, sorted(rounds)))}. Cite the finding from the round you name, or correct the round."
+            )
+    return errors
+
+
 def verify_text(
     text: str,
     ctx: VerifyContext,
@@ -180,6 +203,8 @@ def verify_text(
         pool = with_times if SECONDS_RE.match(scanned, m.end()) else allowed
         if not any(abs(value - v) <= max(tol, 0.02 * abs(v)) for v in pool):
             errors.append(f"The number {raw} is not in the cited findings or round stats. Remove it or cite the finding that has it.")
+
+    errors += _round_mismatches(text, ctx)
 
     if max_sentences is not None and len(sentences) > max_sentences:
         errors.append(f"Use at most {max_sentences} sentences (found {len(sentences)}).")
