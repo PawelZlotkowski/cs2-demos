@@ -70,6 +70,40 @@ export function roundBounds(tracks: Map<string, Track>, pad = 48): Box | null {
   return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 };
 }
 
+/**
+ * Where a fight happened: the live positions of `ids` in [t0, t1], padded, and never smaller
+ * than `minSide` across so a fight in one corridor still shows its surroundings.
+ */
+export function fightBounds(
+  tracks: Map<string, Track>,
+  ids: Iterable<string>,
+  t0: number,
+  t1: number,
+  pad = 64,
+  minSide = 360,
+): Box | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const id of ids) {
+    const tr = tracks.get(id);
+    if (!tr) continue;
+    for (let i = 0; i < tr.t.length; i += 1) {
+      if (tr.t[i] < t0 || !tr.alive[i]) continue;
+      if (tr.t[i] > t1) break;
+      x0 = Math.min(x0, tr.rx[i]);
+      x1 = Math.max(x1, tr.rx[i]);
+      y0 = Math.min(y0, tr.ry[i]);
+      y1 = Math.max(y1, tr.ry[i]);
+    }
+  }
+  if (!Number.isFinite(x0)) return null;
+  const w = Math.max(x1 - x0 + pad * 2, minSide);
+  const h = Math.max(y1 - y0 + pad * 2, minSide);
+  return { x: (x0 + x1 - w) / 2, y: (y0 + y1 - h) / 2, w, h };
+}
+
 /** Expand a box to the stage's aspect ratio (prototype aspectBox). */
 export function aspectBox(b: Box, aspect: number, minW = 240): Box {
   let { x, y, w, h } = b;

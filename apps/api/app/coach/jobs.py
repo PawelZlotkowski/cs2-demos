@@ -111,6 +111,13 @@ KNOWLEDGE_K_ROUND = 4
 KNOWLEDGE_HEADER = "Knowledge cards for the question (cite each piece of advice as [K..]):"
 # How-to answers that cite a card may be longer than match answers
 HOWTO_SENTENCES = 8
+# The whole answer to a question about the player's own play before they have an analysed match;
+# the verifier lets it through uncited (``NO_NOTES_RE``), like "no notes on that"
+ADD_MATCH_SENTENCE = {
+    "en": "Add a match first, and the coach can answer about your own play.",
+    "pl": "Najpierw dodaj mecz, a trener odpowie na pytania o twoją grę.",
+    "nl": "Voeg eerst een wedstrijd toe, dan kan de coach over je eigen spel antwoorden.",
+}
 # A how-to question ("how do I hold B?", "jak wejść na A?") asks how to play, not about the open round.
 # shortcut: word cues in English and Polish (folded); upgrade to a model call if real questions slip through.
 HOWTO_CUE_RE = re.compile(
@@ -594,14 +601,15 @@ class CoachJobs:
         )
 
     async def ask_across(
-        self, player_id: str, req: CoachAskRequest, on_step: StepCallback | None = None
+        self, player_id: str | None, req: CoachAskRequest, on_step: StepCallback | None = None
     ) -> AskOutcome:
         """Coach page question over every analysed match of the player (doc 29 R05).
 
         Findings are cited as [M2:F3]: the match ref from ``list_matches`` and the
-        finding id in that match, so the verifier checks them like single-match ones."""
+        finding id in that match, so the verifier checks them like single-match ones.
+        With no player (no analysed match yet) only the knowledge cards and search_knowledge are there."""
         prompt = load_prompt("answer_across")
-        found = [f for _ref, _record, f in cross_match_findings(player_id)]
+        found = [f for _ref, _record, f in cross_match_findings(player_id)] if player_id else []
         ctx = VerifyContext.build(found, extra_numbers={float(n) for n in re.findall(r"\d+(?:\.\d+)?", req.question)})
         record: dict[str, Any] = {"job": "ask_across", "playerId": player_id, "lang": req.language, "question": req.question}
 
@@ -620,7 +628,11 @@ class CoachJobs:
             return AskOutcome(text, citations_in(text), "template", ["Coach model disabled."])
 
         lines = [
-            f"Coached player: {player_id}. Their analysed matches are listed by list_matches.",
+            f"Coached player: {player_id}. Their analysed matches are listed by list_matches."
+            if player_id
+            else "This player has no analysed matches yet, so there are no findings and no match tools. "
+            "Answer a how-to question from the knowledge cards. If the question is about their own play or matches, "
+            f'answer with this one sentence only: "{ADD_MATCH_SENTENCE[req.language]}"',
             # No current match: the map comes from the question's wording, the side from its words
             *_knowledge_cards(req.question, None, None, KNOWLEDGE_K),
             "",
@@ -641,7 +653,7 @@ class CoachJobs:
             fallback=fallback,
             record=record,
             on_step=on_step,
-            allow_tools=ACROSS_TOOLS,
+            allow_tools=ACROSS_TOOLS if player_id else {"search_knowledge"},
         )
 
     async def practice_plan(self, player_id: str, lang: str) -> PracticePlan:

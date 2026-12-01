@@ -568,8 +568,9 @@ pre.out {
   font: inherit;
   font-size: var(--fs-15);
   color: var(--text);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
+  background: var(--surface-raised) padding-box;
+  /* The ring is drawn over the surface outside, where its 3:1 is measured */
+  border: 1px solid var(--border-control);
   border-radius: var(--r-pill);
   padding: var(--sp-2) var(--sp-4);
   min-height: var(--sp-10);

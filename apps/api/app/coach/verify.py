@@ -56,9 +56,11 @@ TOOL_MARKUP_RE = re.compile(r"</?tool_call>|<\|[a-z_]+\|>|\{\s*\"(?:name|argumen
 
 # "1. " / "2) " starting a line of a numbered answer: a step number, not a fact or a sentence
 LIST_MARK_RE = re.compile(r"(?m)^[ \t]*\d{1,2}[.)](?:[ \t]+|$)")
-# The answer's way of saying the knowledge cards do not cover the question (en, pl, nl)
+# The answer's way of saying the knowledge cards do not cover the question (en, pl, nl), or, before the
+# player has an analysed match, that they need to add one (jobs.ADD_MATCH_SENTENCE)
 NO_NOTES_RE = re.compile(
-    r"\bno notes\b|\b(?:nie mam|nie ma|brak)\b[^.!?]{0,40}\bnotat\w*|\bgeen (?:notities|aantekeningen)\b", re.I
+    r"\bno notes\b|\b(?:nie mam|nie ma|brak)\b[^.!?]{0,40}\bnotat\w*|\bgeen (?:notities|aantekeningen)\b"
+    r"|\badd a match\b|\bdodaj mecz\b|\bvoeg eerst een wedstrijd toe\b", re.I
 )
 NO_KNOWLEDGE_CITATION = (
     "This advice cites nothing. Cite the knowledge card each piece of advice comes from, e.g. [K12], "

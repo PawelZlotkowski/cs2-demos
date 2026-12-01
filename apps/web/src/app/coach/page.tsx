@@ -13,7 +13,7 @@ import { PlanTab } from "@/components/coach/PlanTab";
 import { ApiError, api } from "@/lib/api/client";
 import { COACH_LANGUAGES, useCoachLanguage } from "@/lib/coach/language";
 import { useCoachedPlayer } from "@/lib/coach/players";
-import type { CoachLanguage } from "@/lib/contracts";
+import type { CitedFinding, CoachLanguage } from "@/lib/contracts";
 import { reducedMotion } from "@/lib/motion";
 import { useHashTab } from "@/lib/useHashTab";
 
@@ -68,11 +68,21 @@ type Turn = {
   cardsOnly?: boolean;
   /** Cited match refs ("M2") to match ids, from the answer event or the history row. */
   matches: Record<string, string>;
+  /** Cited findings ("M2:F3") with map and round, for the chip text; absent on older rows */
+  cited?: Record<string, CitedFinding>;
   /** Language the answer was asked in; a restored row without one reads in the current coach language */
   lang?: string;
 };
 
 const onlyCards = (citations: string[]) => citations.length > 0 && citations.every((c) => c.startsWith("K"));
+
+/** "Anubis, round 7" for a cited finding, with the date and id in the title; undefined reads as "match 2, F3" */
+function citeLabel(cited: Turn["cited"], ref: string, fid: string) {
+  const c = cited?.[`${ref}:${fid}`];
+  if (!c) return undefined;
+  const where = c.map ?? `Match ${ref.slice(1)}`;
+  return { text: `${where}, round ${c.round}`, title: [where, c.when, `round ${c.round}`, fid].filter(Boolean).join(", ") };
+}
 
 /** Coach page: Ask across every analysed match of one player, Plan and Knowledge (doc 29 §2.1, R06, R09, R12). */
 export default function CoachPage() {
@@ -130,6 +140,7 @@ export default function CoachPage() {
             verified: r.source === "agent",
             cardsOnly: onlyCards(r.citations),
             matches: r.matches ?? {},
+            cited: r.citedFindings,
             lang: r.lang ?? undefined,
           }));
         setTurns((ts) => [...earlier, ...ts]);
@@ -172,10 +183,13 @@ export default function CoachPage() {
 
   // The server answers one question per user at a time
   const busy = turns.some((x) => x.pending);
+  // With no analysed match yet the coach still answers how to play, from the knowledge cards
+  const noPlayers = players?.length === 0;
+  const canAsk = !!playerId || noPlayers;
 
   async function ask(raw: string) {
     const question = raw.trim();
-    if (!question || !playerId || busy) return;
+    if (!question || !canAsk || busy) return;
     setDraft("");
     const id = nextId.current++;
     setTurns((ts) => [...ts, { id, q: question, a: "", pending: true, steps: [], matches: {}, lang: language }]);
@@ -205,6 +219,7 @@ export default function CoachPage() {
               verified: ev.data.verified,
               cardsOnly: onlyCards(ev.data.citations),
               matches: ev.data.matches ?? {},
+              cited: ev.data.citedFindings,
             }));
             setStatus("Answer ready");
           } else {
@@ -287,16 +302,10 @@ export default function CoachPage() {
         </div>
       ) : players === null ? (
         <LoadingState label="Loading reviewed players…" />
-      ) : players.length === 0 ? (
-        <div className="empty">
-          <p>No reviewed matches yet. Add a match and pick a player, and the coach can compare your matches here.</p>
-          <Link className="btn btn-fill" href="/upload">
-            Add match
-          </Link>
-        </div>
       ) : (
         <>
           <ModelNotice />
+          {noPlayers ? null : (
           <div className="coach-who">
             {players.length > 1 ? (
               <label className="who-pick">
@@ -321,14 +330,19 @@ export default function CoachPage() {
               </p>
             ) : null}
           </div>
+          )}
 
-          {tab === "plan" && playerId ? (
-            <PlanTab playerId={playerId} language={language} />
+          {tab === "plan" ? (
+            playerId ? <PlanTab playerId={playerId} language={language} /> : null
           ) : (
           <>
           <p className="sr-only" role="status">{status}</p>
           <section className="page-thread" aria-label="Questions and answers">
-            {turns.length ? null : (
+            {turns.length ? null : noPlayers ? (
+              <p className="thread-empty">
+                You can ask how to play Ancient and Anubis now. Add a match to ask about your own play.
+              </p>
+            ) : (
               <p className="thread-empty">
                 Ask about a habit across your matches, or how to play a site, a role or the economy. Habits show
                 from the second match on.
@@ -348,6 +362,7 @@ export default function CoachPage() {
                       matchFindingHref={(ref, fid) =>
                         x.matches[ref] ? `/studio/${x.matches[ref]}?f=${encodeURIComponent(fid)}` : undefined
                       }
+                      matchFindingLabel={(ref, fid) => citeLabel(x.cited, ref, fid)}
                     />
                   )}
                 </div>
@@ -369,13 +384,13 @@ export default function CoachPage() {
             {/* Only while the thread is empty, so six pills never push answers off the screen */}
             {turns.length
               ? null
-              : SUGGESTIONS.map((g) => (
+              : SUGGESTIONS.filter((g) => !noPlayers || g.label === "How to play").map((g) => (
                   <div key={g.label}>
                     <p className="meta">{g.label}</p>
                     <ul className="qs" aria-label={g.label}>
                       {g.qs[lang].map((q) => (
                         <li key={q}>
-                          <button type="button" className="q" disabled={busy || !playerId} onClick={() => void ask(q)}>
+                          <button type="button" className="q" disabled={busy || !canAsk} onClick={() => void ask(q)}>
                             {q}
                           </button>
                         </li>
@@ -392,7 +407,7 @@ export default function CoachPage() {
                   ref={inputRef}
                   className="field"
                   id="coach-page-ask"
-                  placeholder="Ask about your matches or how to play a map"
+                  placeholder={noPlayers ? "Ask how to play Ancient or Anubis" : "Ask about your matches or how to play a map"}
                   autoComplete="off"
                   aria-keyshortcuts="/"
                   value={draft}
@@ -403,7 +418,7 @@ export default function CoachPage() {
                   className="ask-send"
                   aria-label="Send question"
                   title="Send question"
-                  disabled={!draft.trim() || !playerId || busy}
+                  disabled={!draft.trim() || !canAsk || busy}
                 >
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M8 13V3m-5 5 5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -414,6 +429,14 @@ export default function CoachPage() {
           </div>
           </>
           )}
+          {noPlayers ? (
+            <div className="empty">
+              <p>No reviewed matches yet. Add a match and pick a player, and the coach can compare your matches here.</p>
+              <Link className="btn btn-fill" href="/upload">
+                Add match
+              </Link>
+            </div>
+          ) : null}
         </>
       )}
     </main>

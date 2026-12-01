@@ -264,8 +264,9 @@ export const api = {
     signal?: AbortSignal,
   ): Promise<void> => streamAsk(`/matches/${matchId}/players/${playerId}/ask`, body, onEvent, signal),
   /** Coach page: the same events, across all the player's matches. */
-  askAcross: (playerId: string, body: CoachAskRequest, onEvent: (e: AskEvent) => void, signal?: AbortSignal) =>
-    streamAsk(`/players/${playerId}/ask`, body, onEvent, signal),
+  /** No player: a user without an analysed match asks how to play, from the knowledge cards only (not saved). */
+  askAcross: (playerId: string | null, body: CoachAskRequest, onEvent: (e: AskEvent) => void, signal?: AbortSignal) =>
+    streamAsk(playerId ? `/players/${playerId}/ask` : "/coach/ask", body, onEvent, signal),
   features: () => request<Features>("/features"),
   getPlayers: () => request<CoachedPlayer[]>("/players"),
   getSystem: () => request<SystemStatus>("/system"),

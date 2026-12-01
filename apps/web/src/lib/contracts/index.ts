@@ -320,6 +320,8 @@ export type AskEvent =
         messageId?: number | null;
         /** Coach page only: cited match ref ("M2") to match id. */
         matches?: Record<string, string>;
+        /** Coach page only: each cited finding ("M2:F3") with its match's map and the round. */
+        citedFindings?: Record<string, CitedFinding>;
       };
     }
   | { event: "error"; data: { detail: string } };
@@ -867,6 +869,15 @@ export interface AskHistoryItem {
   round?: number | null;
   /** Coach page rows only: cited match refs ("M2") to match ids */
   matches?: Record<string, string>;
+  /** Coach page rows only: each cited finding ("M2:F3") with its match's map and the round */
+  citedFindings?: Record<string, CitedFinding>;
+}
+
+/** A finding an across-match answer cites: map display name, round, when the match was added ("23 Nov 2026") */
+export interface CitedFinding {
+  map: string | null;
+  round: number;
+  when: string;
 }
 
 export interface FeedbackItem {

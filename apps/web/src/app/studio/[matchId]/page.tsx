@@ -39,6 +39,7 @@ import {
   activeUtility,
   aspectBox,
   buildTracks,
+  fightBounds,
   roundBounds,
   type Box,
 } from "@/lib/replay/camera";
@@ -601,15 +602,33 @@ function StudioMatch({ matchId }: { matchId: string }) {
     return () => observer.disconnect();
   }, [stage]);
 
-  // ---- Radar camera: round area by default, whole map on toggle; 320ms viewBox tween ----
+  // ---- Radar camera: the moment's fight or the round area by default, whole map on toggle; 320ms viewBox tween ----
 
   const radarSize = mapMeta?.radarSize ?? 1024;
   // Under a clip the radar is a square inset, so frame it square instead of the stage's shape
   const aspect = povMain ? 1 : stageSize.w / Math.max(stageSize.h, 1);
+  // An open moment frames its fight; only once its round's replay is the one loaded
+  const fightMoment = activeMoment && !review && activeMoment.round === roundNumber ? activeMoment : null;
   const target = useMemo<Box>(() => {
-    const area = whole ? null : roundBounds(tracks, 100);
+    let fight: Box | null = null;
+    if (!whole && fightMoment && analysis) {
+      // The coached player, the others its findings name, and both sides of their kills from 3 s before
+      const me = lookup(analysis.playerId)?.id ?? analysis.playerId;
+      const t0 = fightMoment.t0 - 3;
+      const ids = new Set([me]);
+      for (const fid of fightMoment.findingIds) {
+        for (const id of findingsById.get(fid)?.otherIds ?? []) ids.add(lookup(id)?.id ?? id);
+      }
+      for (const e of events) {
+        if (e.type !== "kill" || e.t < t0 || e.t > fightMoment.t1) continue;
+        const pair = [lookup(e.actorId)?.id, lookup(e.victimId)?.id];
+        if (pair.includes(me)) for (const id of pair) if (id) ids.add(id);
+      }
+      fight = fightBounds(tracks, ids, t0, fightMoment.t1);
+    }
+    const area = whole ? null : (fight ?? roundBounds(tracks, 100));
     return aspectBox(area ?? { x: 0, y: 0, w: radarSize, h: radarSize }, aspect);
-  }, [whole, tracks, radarSize, aspect]);
+  }, [whole, fightMoment, analysis, lookup, findingsById, events, tracks, radarSize, aspect]);
 
   const [viewBox, setViewBox] = useState<Box>(target);
   const vbRef = useRef(viewBox);
@@ -672,6 +691,8 @@ function StudioMatch({ matchId }: { matchId: string }) {
       // Set at once on both paths, so the header never keeps the previous round's finding while a round loads
       setSelectedEventId(lead);
       if (target.id === roundId && replay) {
+        // The camera moves to this moment's fight
+        animateCam.current = !viaKey.current;
         clock.seek(m.t0);
       } else {
         animateCam.current = !viaKey.current;
@@ -1312,7 +1333,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
                           setWhole((w) => !w);
                         }}
                       >
-                        {whole ? "This round" : "Whole map"}
+                        {whole ? (fightMoment ? "This moment" : "This round") : "Whole map"}
                       </button>
                     </>
                   ) : (

@@ -2979,7 +2979,7 @@ kbd {
 }
 .mom[data-moment] .mom-n { grid-area: 1 / 1; padding: 0; font-size: var(--fs-16); font-weight: 600; color: var(--text-4); }
 .mom-meta { font-variant-numeric: normal; }
-.mom-clip { display: block; color: var(--good); font-weight: 600; }
+.mom-clip { display: block; color: var(--good-text); font-weight: 600; }
 /* The list scrolls, so an outset ring would be clipped to two arcs: draw it inside the row. */
 .rail .mom:focus-visible { outline-offset: -2px; }
 .mom[data-moment] .mom-title { grid-area: 1 / 2; }
@@ -3025,7 +3025,7 @@ kbd {
 .hud-slot i { height: 3px; border-radius: var(--r-pill); background: var(--stage-line); overflow: hidden; }
 .hud-slot i b { display: block; height: 100%; background: var(--side-t); }
 .hud-team[data-side="CT"] i b { background: var(--side-ct); }
-.hud-slot[data-dead="true"] { opacity: .55; }
+.hud-slot[data-dead="true"] { background: transparent; }
 .hud-slot[data-selected="true"] { box-shadow: inset 0 0 0 2px var(--stage-you); }
 .hud-score { display: flex; gap: var(--sp-2); align-items: center; text-align: center; line-height: 1; }
 .hud-score > b { font-size: var(--fs-20); }
@@ -3128,7 +3128,7 @@ kbd {
 .coach { border: 0; }
 .coach-body { padding: var(--sp-3); }
 .ask-ctx { display: none; }
-.ask-field { padding: var(--sp-1); box-shadow: var(--shadow-pill); }
+.ask-field { padding: var(--sp-1); box-shadow: 0 0 0 1px var(--border-control), var(--shadow-pill); }
 .ask-field .field { font-size: var(--fs-15); height: 38px; }
 .ask-send, .ask-send:disabled { display: grid; place-items: center; height: 36px; width: 36px; margin: 0; padding: 0 !important; border-radius: 50%; background: var(--text) !important; color: var(--surface-raised); }
 .ask-send:disabled { opacity: .35; cursor: default; }
@@ -3278,3 +3278,8 @@ kbd {
   .ctx:not(.open) .expl-parts > :not(:first-child), .ctx:not(.open) .expl-parts .expl-label { display: none; }
 }
 /* End laptop widths and phone peek. */
+
+/* Contrast fixes (WCAG 2.1 AA): a dead player's HUD slot goes hollow and its cross dims; the name keeps
+   its full colour (6.9:1 on the stage). The dimmed cross stays at 3:1 or better. */
+.hud-slot[data-dead="true"] .hud-hp svg { opacity: .6; }
+/* End contrast fixes. */

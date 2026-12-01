@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useEffect, useReducer, useState, type ReactNode } from "react";
 import { api } from "@/lib/api/client";
 import type { KnowledgePassage } from "@/lib/contracts";
@@ -21,6 +22,8 @@ export type CiteHandlers = {
   momentLabel?: (id: string) => string | undefined;
   /** Link for a finding in another match ("M2", "F3"); without it the token is plain text. */
   matchFindingHref?: (ref: string, findingId: string) => string | undefined;
+  /** Chip text and title for that finding, e.g. "Anubis, round 7"; without it the chip reads "match 2, F3". */
+  matchFindingLabel?: (ref: string, findingId: string) => { text: string; title: string } | undefined;
 };
 
 type Props = CiteHandlers & {
@@ -93,13 +96,14 @@ export function CoachText({ text: raw, className, passages = true, ...h }: Props
     if (tok.startsWith("M")) {
       const [ref, fid] = tok.split(":");
       const href = h.matchFindingHref?.(ref, fid);
-      const label = `match ${ref.slice(1)}, ${fid}`;
+      const named = h.matchFindingLabel?.(ref, fid);
+      const label = named?.text ?? `match ${ref.slice(1)}, ${fid}`;
       return href ? (
-        <a key={key} className="cite" href={href} title="Open this finding in the Studio">
+        <Link key={key} className="cite" href={href} title={`Open this finding in the Studio${named ? `: ${named.title}` : ""}`}>
           {label}
-        </a>
+        </Link>
       ) : (
-        <span key={key} className="cite">
+        <span key={key} className="cite" title={named?.title}>
           {label}
         </span>
       );

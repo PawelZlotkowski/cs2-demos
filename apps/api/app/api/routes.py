@@ -45,7 +45,7 @@ from app.processing.pipeline import PlayerSelectionError, pipeline
 from app.processing.moment_clips import list_moment_clips, moment_clip_file, moment_recorder
 from app.processing.video_clips import clip_file, find_clip, get_or_init_manifest
 from app.coach.tools import player_match_refs
-from app.coach.evidence import answer_evidence_version
+from app.coach.evidence import answer_evidence_version, cited_matches
 from app.coach.jobs import is_howto
 from app.repositories.matches import repo
 from app.services.coach import coach_service
@@ -484,22 +484,33 @@ async def ask_coach_across(player_id: str, body: CoachAskRequest, request: Reque
 
     Same events as the Ask tab. Findings are cited as ``M2:F3``; the answer
     event's ``matches`` maps each ref it cites to its match id, so the page can
-    open that match in the Studio.
+    open that match in the Studio, and ``citedFindings`` gives each cited finding's map and round.
     """
     refs = player_match_refs(player_id)
     if not refs:
         raise HTTPException(status_code=404, detail="This player has no analysed matches yet.")
 
-    def extra(outcome) -> dict:
-        cited = {c.split(":", 1)[0] for c in outcome.citations if ":F" in c}
-        return {"matches": {ref: refs[ref] for ref in sorted(cited) if ref in refs}}
-
     return _ask_stream(
         lambda on_step: pipeline_module.coach_jobs(repo).ask_across(player_id, body, on_step=on_step),
         player_id,
-        extra,
+        lambda outcome: cited_matches(player_id, outcome.citations),
         job=AskJob("ask_across", current_user(request), None, player_id, body.question, body.language,
                    answer_evidence_version(None, player_id)),
+        request=request,
+    )
+
+
+@router.post("/coach/ask")
+async def ask_coach_no_player(body: CoachAskRequest, request: Request) -> StreamingResponse:
+    """Coach page Ask before the user has an analysed match: how-to questions from the knowledge cards.
+
+    Same events as ``/players/{id}/ask``, through the same GPU queue. The answer is not saved:
+    Ask history is kept per player (``ask_messages.player_id`` is required).
+    """
+    return _ask_stream(
+        lambda on_step: pipeline_module.coach_jobs(repo).ask_across(None, body, on_step=on_step),
+        "no player",
+        job=AskJob("ask_across", current_user(request), None, None, body.question, body.language, ""),
         request=request,
     )
 
@@ -509,7 +520,7 @@ class AskJob:
     kind: str
     user: dict
     match_id: str | None
-    player_id: str
+    player_id: str | None  # None: the Coach page before any analysed match
     question: str
     language: str
     evidence_version: str
@@ -561,14 +572,16 @@ def _ask_stream(run, label: str, extra=None, *, job: AskJob, request: Request) -
             match_free = all(c.startswith("K") for c in outcome.citations) and (
                 bool(outcome.citations) or is_howto(job.question)
             )
-            if not match_free and job.evidence_version != answer_evidence_version(job.match_id, job.player_id):
+            # With no player there is no match evidence to change, and no player to keep the answer under
+            if job.player_id and not match_free and job.evidence_version != answer_evidence_version(job.match_id, job.player_id):
                 await queue.put(_sse('error', {'detail': 'The analysis changed while answering. Reload the review and ask again.'}))
                 return
             message_id = None
             try:
-                message_id = users().add_ask(user_id, job.match_id, job.player_id, job.question, outcome.answer,
-                                             list(outcome.citations), outcome.source, job.language, job.evidence_version,
-                                             round_no=job.round)
+                if job.player_id:
+                    message_id = users().add_ask(user_id, job.match_id, job.player_id, job.question, outcome.answer,
+                                                 list(outcome.citations), outcome.source, job.language, job.evidence_version,
+                                                 round_no=job.round)
             except Exception:  # noqa: BLE001 - history is best effort
                 pass
             await queue.put(
