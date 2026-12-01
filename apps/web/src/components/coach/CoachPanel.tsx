@@ -45,6 +45,8 @@ type Props = CiteHandlers & {
   focusTurn: number | null;
   /** A finding or moment citation in this turn was followed. */
   onCiteAway: (turnId: number) => void;
+  /** Seek for a time chip in a turn asked in another round: open that round first. */
+  onSeekRound?: (round: number, t: number) => void;
 };
 
 const CITE_RE = /^(?:M\d+:F\d+|F\d+|m\d+|K\d+|t:\d+(?:\.\d+)?)$/;
@@ -88,6 +90,7 @@ export function CoachPanel({
   visible,
   focusTurn,
   onCiteAway,
+  onSeekRound,
   ...cites
 }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -111,7 +114,7 @@ export function CoachPanel({
         if (!live) return;
         const earlier: Turn[] = rows
           .filter((r) => r.playerId === playerId && r.answer)
-          .reverse()
+          // The API returns the rows oldest first, the order the thread shows them in
           .map((r) => ({
             id: nextId.current++,
             round: r.round ?? null,
@@ -228,7 +231,14 @@ export function CoachPanel({
               ) : x.error ? (
                 <><p role="status">{x.a}</p><button className="btn btn-line" disabled={busy} onClick={() => void ask(x.q)}>Ask again</button></>
               ) : (
-                <CoachText text={x.a} {...cites} onFinding={away(x.id, cites.onFinding)} onMoment={away(x.id, cites.onMoment)} />
+                <CoachText
+                  text={x.a}
+                  {...cites}
+                  onFinding={away(x.id, cites.onFinding)}
+                  onMoment={away(x.id, cites.onMoment)}
+                  // The thread spans the match: a time in an answer belongs to the round it was asked in
+                  onSeek={x.round != null && x.round !== round && onSeekRound ? (t) => onSeekRound(x.round!, t) : cites.onSeek}
+                />
               )}
             </div>
             {x.pending && <button className="btn btn-line" onClick={() => { aborts.current.get(x.id)?.abort(); fail(x.id, "Answer stopped."); }}>Stop</button>}

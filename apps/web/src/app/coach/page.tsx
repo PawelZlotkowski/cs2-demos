@@ -115,7 +115,7 @@ export default function CoachPage() {
         if (!live) return;
         const earlier: Turn[] = rows
           .filter((r) => r.answer)
-          .reverse()
+          // The API returns the rows oldest first, the order the thread shows them in
           .map((r) => ({
             id: nextId.current++,
             q: r.question,

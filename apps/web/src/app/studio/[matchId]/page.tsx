@@ -2080,6 +2080,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               setAsking(false);
               setExtraTab(null);
             }}
+            onSeekRound={openAt}
             {...coachCites}
           />
         ) : null}
