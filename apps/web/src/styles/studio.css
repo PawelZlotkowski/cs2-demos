@@ -3248,3 +3248,18 @@ kbd {
     display: inline-block;
   }
 }
+
+/* Studio replay ties (coach text to the replay): play-this-moment, picked-because line, evidence heading. */
+.moment-step { display: grid; gap: var(--sp-2); }
+.moment-step > .btn { justify-self: start; }
+.ins-why { margin: 0 var(--sp-2) var(--sp-2); line-height: var(--lh-ui); }
+.evidence-group:not(:has(.evidence-tiles)) { display: none; }
+/* End studio replay ties. */
+
+/* Coach text presentation (CoachText, CoachExplanation): a knowledge card's close control, and an
+   explanation in three labelled parts with "Next time" set apart as the takeaway. */
+.k-passage .k-close { display: block; margin-top: var(--sp-1); font-size: var(--fs-12); }
+.expl-parts p { margin: 0 0 var(--sp-3); }
+.expl-label { display: block; font: 600 var(--fs-12)/var(--lh-ui) var(--ui); color: var(--text-3); }
+.expl-parts .expl-next { margin: 0; padding: var(--sp-3); border-radius: var(--r-tile); background: var(--tint-1); color: var(--text); }
+/* End coach text presentation. */

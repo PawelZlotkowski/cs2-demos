@@ -19,6 +19,7 @@ Related: [08 Timeline](./08-TIMELINE-SYSTEM.md), [11 Motion](./11-MOTION-SYSTEM.
 | ← → | Seek |
 | `,` `.` | Previous or next event |
 | `[` `]` | Previous or next moment |
+| `M` | Play the current moment; it stops by itself at the moment's end |
 | `V` | Swap Gameplay and Radar |
 | `/` | Ask |
 | Esc | Close |

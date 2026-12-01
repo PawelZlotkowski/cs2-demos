@@ -64,6 +64,7 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
 
   // Review progress (A09): a moment counts as seen once its explanation is on screen
   const shown = state.kind === "done" && !!momentId;
+  const parts = state.kind === "done" ? explanationParts(state.data.text) : null;
   useEffect(() => {
     if (!shown || !momentId) return;
     onSeen(momentId);
@@ -83,9 +84,17 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
           <button className="btn btn-line" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
       ) : (
         <>
-          <p className="expl">
-            <CoachText text={state.data.text} {...cites} />
-          </p>
+          {parts ? (
+            <div className="expl expl-parts">
+              <p><span className="expl-label">What happened</span><CoachText text={parts.happened} {...cites} /></p>
+              <p><span className="expl-label">Why it matters</span><CoachText text={parts.why} {...cites} /></p>
+              <p className="expl-next"><span className="expl-label">Next time</span><CoachText text={parts.next} {...cites} /></p>
+            </div>
+          ) : (
+            <p className="expl">
+              <CoachText text={state.data.text} {...cites} />
+            </p>
+          )}
           {evidence}
           <div className="source-tile" data-checked={state.data.source === "agent" && !state.data.verifierErrors.length} title={state.data.model ?? undefined}>
             <span aria-hidden="true">
@@ -121,6 +130,15 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
       </details>
     </section>
   );
+}
+
+// explain_moment.v7 writes three parts behind fixed English markers in every language; v6 text and templates have none
+const PARTS_RE = /^\s*What happened:\s*([\s\S]+?)\s*Why it matters:\s*([\s\S]+?)\s*Next time:\s*([\s\S]+?)\s*$/;
+
+/** The three parts of a v7 explanation, or null for text without all three markers in order. */
+export function explanationParts(text: string): { happened: string; why: string; next: string } | null {
+  const m = PARTS_RE.exec(text);
+  return m ? { happened: m[1], why: m[2], next: m[3] } : null;
 }
 
 /** "gemma-4-26b-a4b-it-ud-iq4_xs" → "Gemma 4 26B", "qwen3-14b-q4_k_m" → "Qwen3 14B"; the full id stays in the tile's title. */
