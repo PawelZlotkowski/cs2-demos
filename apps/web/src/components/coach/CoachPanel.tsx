@@ -69,6 +69,7 @@ export const STEP_LABELS: Record<string, string> = {
   list_matches: "Listing your matches",
   find_moments: "Looking through your matches",
   queue: "Waited for the GPU",
+  waiting: "Waiting for the GPU, another job is running",
 };
 
 export function CoachPanel({

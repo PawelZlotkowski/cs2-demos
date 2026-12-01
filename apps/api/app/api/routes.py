@@ -516,6 +516,9 @@ class AskJob:
     round: int | None = None
 
 
+ASK_HEARTBEAT_S = 10  # seconds of silence between keep-alive comments on an Ask stream
+
+
 def _ask_stream(run, label: str, extra=None, *, job: AskJob, request: Request) -> StreamingResponse:
     """Waits for the GPU queue (one Ask per user), streams, and keeps the question and answer (A09).
 
@@ -594,6 +597,7 @@ def _ask_stream(run, label: str, extra=None, *, job: AskJob, request: Request) -
     async def events():
         task = asyncio.create_task(work())
         finished = False
+        idle = 0
         try:
             while True:
                 try:
@@ -602,6 +606,14 @@ def _ask_stream(run, label: str, extra=None, *, job: AskJob, request: Request) -
                     # Nothing is sent while the model thinks, so a closed connection only shows when asked
                     if await request.is_disconnected():
                         return
+                    idle += 1
+                    if idle == 2 and not held:
+                        # Still queued behind another GPU job (a match being analysed can hold it for minutes)
+                        yield _sse("step", {"tool": "waiting", "ms": 0, "error": None})
+                    elif idle % ASK_HEARTBEAT_S == 0:
+                        # The web proxy drops a stream that stays silent for 30 s, which left the page on
+                        # "Thinking…" for ever; an SSE comment keeps it open and the client ignores it
+                        yield ": keep-alive\n\n"
                     continue
                 if item is None:
                     finished = True

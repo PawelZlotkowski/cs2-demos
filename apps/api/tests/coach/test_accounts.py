@@ -375,6 +375,23 @@ def test_a_stopped_question_frees_the_ask_and_is_not_saved(monkeypatch):
     assert not gpu.snapshot()["running"]
 
 
+def test_a_slow_answer_keeps_its_stream_alive(people, monkeypatch):
+    import asyncio
+
+    from app.coach.jobs import AskOutcome
+    mid, pid, _admin, alice, *_ = people
+    monkeypatch.setattr('app.api.routes.ASK_HEARTBEAT_S', 1)
+
+    class Jobs:
+        async def ask(self, *args, **kwargs):
+            await asyncio.sleep(2.5)
+            return AskOutcome('Crossfire Ramp from two angles [K12345].', ['K12345'], 'agent')
+
+    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'How do I hold B site?'})
+    assert ': keep-alive' in response.text and 'event: answer' in response.text
+
+
 def test_ask_history_is_bound_to_knowledge_sources_too(people, monkeypatch, tmp_path):
     from app.rag.index import KnowledgeIndex
     mid, pid, _admin, alice, *_ = people
