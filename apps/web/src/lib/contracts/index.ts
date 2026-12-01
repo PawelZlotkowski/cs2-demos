@@ -880,6 +880,15 @@ export interface CitedFinding {
   when: string;
 }
 
+/** History tab row (GET /users/me/asks); `matches` and `citedFindings` only on a current Coach page row */
+export interface MyAskItem extends AskHistoryItem {
+  /** Saved against today's evidence, so its citations still point at the same findings and cards */
+  current: boolean;
+  /** Asked inside a match: whether that match is still there, and its map display name */
+  matchExists?: boolean;
+  map?: string | null;
+}
+
 export interface FeedbackItem {
   target: string;
   kind: "explanation" | "answer";

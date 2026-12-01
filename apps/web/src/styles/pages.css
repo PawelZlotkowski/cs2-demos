@@ -741,6 +741,18 @@ textarea.input,
   }
 }
 
+/* ---- Coach, Plan: earlier plans, read-only (disclosures reuse .add-note) ---- */
+
+.plan-earlier {
+  display: grid;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+.plan-earlier > .add-note {
+  margin-top: 0;
+}
+
 /* ---- Coach, Knowledge ---- */
 
 .know {
@@ -1833,3 +1845,9 @@ table.prog tr[data-kind="good"] > * {
   .setup-map { height: var(--sp-12); }
   .setup-roster, .setup-preferences, .setup-footer { margin-top: var(--sp-4); }
 }
+
+/* --- Coach page, History tab (HistoryTab.tsx): day headings and the collapsed answer --- */
+.history-day { margin: var(--sp-6) 0 var(--sp-3); font-size: var(--fs-13); font-weight: 650; color: var(--text-3); }
+.history > div:first-child .history-day { margin-top: 0; }
+.history .aa.history-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.history .qa > .link { margin-top: var(--sp-2); }

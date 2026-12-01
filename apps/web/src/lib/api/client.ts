@@ -12,6 +12,7 @@ import type {
   Invite,
   KnowledgeAdmin,
   ModelStats,
+  MyAskItem,
   ReviewVersion,
   Role,
   SecurityInfo,
@@ -294,6 +295,8 @@ export const api = {
 
   // Coach page Plan (R09) and Knowledge (R12)
   getPlan: (playerId: string, lang: CoachLanguage) => request<PracticePlan>(`/players/${playerId}/plan?lang=${lang}`),
+  earlierPlans: (playerId: string, lang: CoachLanguage) =>
+    request<PracticePlan[]>(`/players/${playerId}/plans?lang=${lang}`),
   newPlan: (playerId: string, lang: CoachLanguage) =>
     request<PracticePlan>(`/players/${playerId}/plan?lang=${lang}`, { method: "POST" }),
   tickPlan: (playerId: string, detector: string, done: boolean, lang: CoachLanguage) =>
@@ -391,6 +394,7 @@ export const api = {
     request<void>(`/matches/${id}/progress`, { method: "POST", body: JSON.stringify({ momentId, t }) }),
   askHistory: (id: string) => request<AskHistoryItem[]>(`/matches/${id}/ask-history`),
   askHistoryAcross: (playerId: string) => request<AskHistoryItem[]>(`/players/${playerId}/ask-history`),
+  myAsks: () => request<MyAskItem[]>("/users/me/asks"),
   getFeedback: (id: string) => request<FeedbackItem[]>(`/matches/${id}/feedback`),
   giveFeedback: (id: string, body: { target: string; kind?: "explanation" | "answer"; verdict: "useful" | "not_right"; note?: string }) =>
     request<void>(`/matches/${id}/feedback`, { method: "POST", body: JSON.stringify(body) }),

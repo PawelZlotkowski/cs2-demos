@@ -93,6 +93,26 @@ def ask_history_across(player_id: str, user: dict = Depends(current_user)) -> li
     return [{**a, **cited_matches(player_id, a["citations"])} for a in rows]
 
 
+@router.get("/users/me/asks")
+def my_asks(user: dict = Depends(current_user)) -> list[dict[str, Any]]:
+    """Every saved question of the caller, newest first; ``current`` says whether its citations still hold."""
+    rows = users().asks(user["id"], limit=300)[::-1]
+    versions = {key: answer_evidence_version(*key) for key in {(a["matchId"], a["playerId"]) for a in rows}}
+    records = {mid: repo.get(mid) for mid in {a["matchId"] for a in rows if a["matchId"]}}
+    out = []
+    for a in rows:
+        record = records.get(a["matchId"]) if a["matchId"] else None
+        row = {**a, "current": a["evidenceVersion"] == versions[(a["matchId"], a["playerId"])]}
+        if a["matchId"]:
+            row["matchExists"] = record is not None
+            row["current"] = row["current"] and record is not None
+            row["map"] = ((record or {}).get("match") or {}).get("map")
+        elif row["current"]:
+            row.update(cited_matches(a["playerId"], a["citations"]))
+        out.append(row)
+    return out
+
+
 # --- feedback (A10) ---
 
 

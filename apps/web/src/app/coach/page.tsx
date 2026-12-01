@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { STEP_LABELS } from "@/components/coach/CoachPanel";
 import { CoachText } from "@/components/coach/CoachText";
+import { HistoryTab, citeLabel } from "@/components/coach/HistoryTab";
 import { KnowledgeTab } from "@/components/coach/KnowledgeTab";
 import { PlanTab } from "@/components/coach/PlanTab";
 import { ApiError, api } from "@/lib/api/client";
@@ -21,6 +22,7 @@ const TABS = [
   { id: "ask", label: "Ask" },
   { id: "plan", label: "Plan" },
   { id: "knowledge", label: "Knowledge" },
+  { id: "history", label: "History" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 const TAB_IDS = TABS.map((t) => t.id);
@@ -75,14 +77,6 @@ type Turn = {
 };
 
 const onlyCards = (citations: string[]) => citations.length > 0 && citations.every((c) => c.startsWith("K"));
-
-/** "Anubis, round 7" for a cited finding, with the date and id in the title; undefined reads as "match 2, F3" */
-function citeLabel(cited: Turn["cited"], ref: string, fid: string) {
-  const c = cited?.[`${ref}:${fid}`];
-  if (!c) return undefined;
-  const where = c.map ?? `Match ${ref.slice(1)}`;
-  return { text: `${where}, round ${c.round}`, title: [where, c.when, `round ${c.round}`, fid].filter(Boolean).join(", ") };
-}
 
 /** Coach page: Ask across every analysed match of one player, Plan and Knowledge (doc 29 §2.1, R06, R09, R12). */
 export default function CoachPage() {
@@ -258,7 +252,9 @@ export default function CoachPage() {
         <div>
           <h1>Coach</h1>
           <p className="lede">
-            {tab === "knowledge"
+            {tab === "history"
+              ? "Every question you have asked, here or inside a match, with its answer."
+              : tab === "knowledge"
               ? "What the coach reads before it answers: map notes and Liquipedia by callout, and general cards on the economy, roles, entry and trading, utility and decisions."
               : tab === "plan"
                 ? "What to practise next, from the mistakes that keep coming back across your matches."
@@ -296,6 +292,8 @@ export default function CoachPage() {
 
       {tab === "knowledge" ? (
         <KnowledgeTab admin={admin} />
+      ) : tab === "history" ? (
+        <HistoryTab />
       ) : loadError ? (
         <div className="sheet state-sheet"><p role="alert">Your reviewed players could not be loaded.</p>
           <button className="btn btn-line" onClick={retry}>Try again</button>
