@@ -26,7 +26,7 @@ def parsed_match(tmp_path, monkeypatch):
     normalised["perf"] = {}
     repo.persist_replay(mid, normalised)
     repo.set_status(mid, pipe_mod.MatchStatus.awaiting_player)
-    return TestClient(app), mid
+    return TestClient(app, base_url="http://testserver/v1"), mid
 
 
 def test_radar_loads_before_player_selection(parsed_match):
@@ -60,7 +60,7 @@ def test_choose_player_runs_detectors(parsed_match):
     assert client.get(f"/matches/{mid}/players/{pid}/findings").status_code == 404
 
     r = client.post(f"/matches/{mid}/player", json={"playerId": pid})
-    assert r.status_code == 200
+    assert r.status_code == 202
     assert r.json()["status"] == "complete"
     assert client.get(f"/matches/{mid}").json()["selectedPlayerId"] == pid
 

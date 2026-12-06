@@ -57,6 +57,13 @@ VISIBLE_STAGES = [
 COACH_STAGES = [MatchStatus.selecting, MatchStatus.explaining]
 # Shown when gameplay recording is on; asynchronous after explanations.
 RECORD_STAGE = MatchStatus.recording
+# "6 moments picked by ...", per the selection outcome's reason
+PICKED_BY = {
+    "agent": "the coach",
+    "repaired": "the coach, adjusted to the clip rules",
+    "rules": "code: the coach's picks broke the clip rules",
+    "unavailable": "code: the coach model was unavailable",
+}
 
 
 class PlayerSelectionError(Exception):
@@ -87,7 +94,9 @@ class ProcessingPipeline:
     def _run_safe(self, match_id: str) -> None:
         try:
             self.process(match_id)
-        except Exception:
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException:  # anything else must still end in `failed`, or the match is stuck mid-stage
             logger.exception("Unhandled processing error for %s", match_id)
             self.repo.set_status(match_id, MatchStatus.failed, error="Processing failed unexpectedly.")
         finally:
@@ -325,11 +334,14 @@ class ProcessingPipeline:
         """
         from app.coach.jobs import run_sync
 
+        record = self.repo.get(match_id) or {}
+        record.pop("selection", None)
         try:
             self.repo.set_status(match_id, MatchStatus.selecting)
             t0 = time.perf_counter()
             with gpu.slot("select", match_id=match_id, player_id=player_id):
                 outcome = run_sync(coach_jobs(self.repo).select_moments(match_id, player_id))
+            record["selection"] = outcome.reason  # for the stage text: why these moments
             logger.info(
                 "Moments for %s by %s in %.1f s", match_id, outcome.source, time.perf_counter() - t0
             )
@@ -369,8 +381,9 @@ class ProcessingPipeline:
 
     def _selection_detail(self, match_id: str, player_id: str) -> str:
         moments = self.repo.analysis.moments(match_id, player_id)
-        by = "the coach" if any(m.source == "agent" for m in moments) else "code (coach model unavailable)"
-        return f"{len(moments)} moments picked by {by}"
+        # The selection's reason lives in memory; after a restart only the moments' source is known
+        why = (self.repo.get(match_id) or {}).get("selection") or ("agent" if any(m.source == "agent" for m in moments) else "")
+        return f"{len(moments)} moments picked by {PICKED_BY.get(why, 'code')}"
 
     def status_response(self, match_id: str) -> StatusResponse:
         record = self.repo.get(match_id)

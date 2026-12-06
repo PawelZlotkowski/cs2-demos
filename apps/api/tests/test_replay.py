@@ -29,7 +29,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(repo, "matches_dir", tmp_path / "matches")
     repo.upload_dir.mkdir(parents=True, exist_ok=True)
     repo.matches_dir.mkdir(parents=True, exist_ok=True)
-    return TestClient(app)
+    return TestClient(app, base_url="http://testserver/v1")
 
 
 def test_tick_seconds_roundtrip():
@@ -80,35 +80,15 @@ def test_zstd_valid_and_invalid(tmp_path):
 
 
 def test_health(client: TestClient):
-    r = client.get("/health")
+    r = client.get("http://testserver/health")
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
 
 
 def test_upload_rejects_bad_extension(client: TestClient):
     files = {"file": ("notes.txt", io.BytesIO(b"not a demo"), "text/plain")}
-    r = client.post("/matches/upload", files=files)
+    r = client.post("/matches", files=files)
     assert r.status_code == 400
-
-
-def test_get_sample_match_and_moments(client: TestClient):
-    mid = repo.sample_id()
-    r = client.get(f"/matches/{mid}")
-    assert r.status_code == 200
-    assert r.json()["map"] == "Mirage"
-    r2 = client.get(f"/matches/{mid}/moments")
-    assert r2.status_code == 200
-    assert len(r2.json()) == 6
-
-
-def test_coach_stub(client: TestClient):
-    mid = repo.sample_id()
-    r = client.post(
-        f"/matches/{mid}/coach",
-        json={"momentId": "m1", "question": "Why was this peek risky?"},
-    )
-    assert r.status_code == 200
-    assert r.json()["mocked"] is True
 
 
 @pytest.mark.skipif(not FIXTURE_DEM.exists(), reason="decompressed fixture dem missing")
@@ -143,7 +123,7 @@ def test_real_dem_zst_e2e(client: TestClient, tmp_path, monkeypatch):
 
     raw = REAL_DEMO.read_bytes()
     files = {"file": (REAL_DEMO.name, io.BytesIO(raw), "application/octet-stream")}
-    r = client.post("/matches/upload", files=files)
+    r = client.post("/matches", files=files)
     assert r.status_code == 200
     match_id = r.json()["id"]
 

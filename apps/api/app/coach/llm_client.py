@@ -117,6 +117,7 @@ class LLM(Protocol):
         thinking: bool = False,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        thinking_budget: int | None = None,
     ) -> ChatResult: ...
 
     def stream_chat(
@@ -229,6 +230,7 @@ class LLMClient:
         thinking: bool = False,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        thinking_budget: int | None = None,
     ) -> ChatResult:
         payload = self._payload(
             messages,
@@ -237,6 +239,8 @@ class LLMClient:
             max_tokens=max_tokens,
             tools=tools or None,
             response_format=response_format,
+            # llama-server ends the reasoning after this many tokens; the answer (and its grammar) follows
+            thinking_budget_tokens=thinking_budget if thinking else None,
         )
         t0 = time.perf_counter()
         try:

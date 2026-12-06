@@ -218,7 +218,7 @@ Every task in §7 and doc 27's `A00`–`A14` is in the branch `claude/review-adm
 | Users, sessions, invites, reset codes, tokens, audit, settings overrides (one SQLite file, `matches.db`) | `apps/api/app/auth/store.py` |
 | Argon2id passwords, Steam OpenID 2.0, the `guard` on every router, match scope | `apps/api/app/auth/` |
 | Admin API (`/admin/*`) and its services | `apps/api/app/admin/` |
-| Own matches: rename, delete, progress, Ask history, feedback, versions, share links | `apps/api/app/api/account.py` |
+| Own matches: rename, delete, progress, Ask history, feedback, versions, share links | `apps/api/app/api/v1/` (`matches.py`, `me.py`, `coach.py`, `sharing.py`) |
 | One GPU queue for select, explain, review and Ask | `apps/api/app/services/gpu.py` |
 | MCP HTTP token check | `apps/api/app/coach/mcp_http.py` |
 | Sign in, welcome, account menu, Settings sections, share page | `apps/web/src/app/{signin,welcome,r,settings}`, `components/auth`, `components/settings` |

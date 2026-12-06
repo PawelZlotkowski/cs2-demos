@@ -17,10 +17,12 @@ type Props = {
   lookup: RosterLookup;
   /** Seek the shared clock and select the event, so the radar shows it. */
   onSeek: (t: number, eventId?: string) => void;
+  /** A player is chosen and the review is still being written. */
+  analysing?: boolean;
 };
 
 /** Studio Round tab: the facts of the round from the parse and RoundStats, no model (doc 29 §3.1, R04). */
-export function RoundPanel({ roundNumber, events, stats, findings, focusId, focusName, lookup, onSeek }: Props) {
+export function RoundPanel({ roundNumber, events, stats, findings, focusId, focusName, lookup, onSeek, analysing }: Props) {
   const duels = events.filter((e) => e.type === "kill" && focusId && (e.actorId === focusId || e.victimId === focusId));
   const thrown = events.filter((e) => UTILITY.has(e.type) && focusId && e.actorId === focusId);
   const economy = findings.filter((f) => f.detector === "economy_mismatch");
@@ -60,7 +62,11 @@ export function RoundPanel({ roundNumber, events, stats, findings, focusId, focu
           ))}
         </dl>
       ) : (
-        <p className="meta">Pick a player to analyse and this tab fills with their numbers for the round.</p>
+        <p className="meta">
+          {analysing
+            ? "This tab fills with the player's numbers for the round once the review is ready."
+            : "Pick a player to analyse and this tab fills with their numbers for the round."}
+        </p>
       )}
 
       <h3 className="round-h">Duels</h3>

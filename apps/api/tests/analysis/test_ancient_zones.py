@@ -54,7 +54,7 @@ def test_zone_file_is_well_formed():
 
 
 def test_zones_endpoint_serves_ancient():
-    res = TestClient(app).get("/maps/ancient/zones")
+    res = TestClient(app, base_url="http://testserver/v1").get("/maps/ancient/zones")
     assert res.status_code == 200
     names = {z["name"] for z in res.json()}
     assert {"A site", "B site", "Mid", "Donut", "Cave", "CT spawn", "T spawn"} <= names

@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.analysis.ranker import (
-    MAX_SAME, MIN_EACH, MIN_GAP_S, MIN_MOMENTS, TARGET, moment_type, play_window, rank_moments,
+    LEAD_KIND, LEAD_S, MAX_SAME, MIN_EACH, MIN_GAP_S, MIN_MOMENTS, TAIL_S, TARGET, moment_type, play_window,
+    rank_moments,
 )
 from app.coach.templates import render
 from app.models.contracts import Finding, RoundStats, SelectedMoment
@@ -87,6 +88,8 @@ class VerifyContext:
     # Numbers get_player_history / get_match_totals returned in this run: no finding to cite
     summary_numbers: set[float] = field(default_factory=set)
     zones: set[str] = field(default_factory=set)
+    # The player's match refs (M1…) on the Coach page; empty for one match, which skips the match checks
+    match_refs: set[str] = field(default_factory=set)
 
     @classmethod
     def build(
@@ -152,6 +155,40 @@ def _round_mismatches(text: str, ctx: VerifyContext) -> list[str]:
     return errors
 
 
+# A match ref in the prose (M7) rather than in a citation; the M249 is a gun
+BARE_MATCH_REF_RE = re.compile(r"\bM(?!249\b)\d+\b")
+# A claim about every one of the player's matches (en, pl, nl), but not "every match on Anubis"
+ALL_MATCHES_RE = re.compile(
+    r"(?:\b(?:every|each)\s+(?:(?:one\s+)?of\s+)?(?:your\s+|the\s+)?(?:analy[sz]ed\s+)?match(?:es)?\b"
+    r"|\ball\s+(?:of\s+)?(?:your\s+|the\s+)?(?:\d+\s+)?(?:analy[sz]ed\s+)?matches\b"
+    r"|\bkażd\w*\s+mecz\w*\b|\bwszystki\w*\s+(?:(?:twoich|swoich|\d+)\s+)?mecz\w*\b"
+    r"|\belke\s+wedstrijd\b|\balle\s+(?:\d+\s+)?wedstrijden\b)"
+    r"(?!\s+(?:on|na|op)\s+(?:de_)?(?:ancient|anubis|mirage))",
+    re.I,
+)
+
+
+def _match_claims(text: str, ctx: VerifyContext, finding_ids: list[str]) -> list[str]:
+    """Coach page answers: match refs belong in citations (the page shows those as chips, never a bare
+    "M7"), and "every match" needs a finding from each. The live model wrote "in every analysed match: M1, M2,
+    M3, M5, M6, M7, and M8" for a player with 8 matches."""
+    errors: list[str] = []
+    bare = list(dict.fromkeys(BARE_MATCH_REF_RE.findall(re.sub(r"\[[^\]]*\]", " ", text))))
+    if bare:
+        errors.append(
+            f"The text names {', '.join(bare)} outside a citation, and the player does not see match numbers. "
+            f"Cite the finding instead, e.g. [{bare[0]}:F3], or leave the match number out."
+        )
+    claim = ALL_MATCHES_RE.search(text)
+    cited = {c.split(":", 1)[0] for c in finding_ids} & ctx.match_refs
+    if claim and cited != ctx.match_refs:
+        errors.append(
+            f'The text says "{claim.group(0)}" but cites findings from {len(cited)} of the player\'s '
+            f"{len(ctx.match_refs)} matches. Cite a finding from each match, or do not claim every match."
+        )
+    return errors
+
+
 def verify_text(
     text: str,
     ctx: VerifyContext,
@@ -205,6 +242,8 @@ def verify_text(
             errors.append(f"The number {raw} is not in the cited findings or round stats. Remove it or cite the finding that has it.")
 
     errors += _round_mismatches(text, ctx)
+    if ctx.match_refs:
+        errors += _match_claims(text, ctx, finding_ids)
 
     if max_sentences is not None and len(sentences) > max_sentences:
         errors.append(f"Use at most {max_sentences} sentences (found {len(sentences)}).")
@@ -404,13 +443,13 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
     # What is achievable: the code ranker's picks respect the same gap rule,
     # so their count and mix are the bar when findings are scarce.
     feasible = rank_moments(findings)
-    lead_kinds = {k: sum(1 for m in feasible if m.kind == k) for k in ("mistake", "good")}
+    lead_kinds = {k: sum(1 for m in feasible if m.kind == k) for k in LEAD_KIND}
     need = min(MIN_MOMENTS, len(feasible))
     if len(picks) < need or len(picks) > TARGET:
         errors.append(f"Pick {need}-{TARGET} moments; got {len(picks)}.")
 
     placed: list[tuple[int, float, int, float, float, set[str]]] = []
-    kinds = {"mistake": 0, "good": 0}
+    kinds = {k: 0 for k in LEAD_KIND}
     for i, p in enumerate(picks, start=1):
         label = f"Moment {i}"
         try:
@@ -423,7 +462,7 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
             errors.append(f"{label}: needs round, t0, t1, findingIds, kind and pickedBecause.")
             continue
         if kind not in kinds:
-            errors.append(f"{label}: kind must be mistake or good.")
+            errors.append(f"{label}: kind must be mistake, good or review.")
             continue
         if not ids:
             errors.append(f"{label}: cite at least one finding.")
@@ -443,13 +482,17 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
         if outside:
             errors.append(f"{label}: findings {', '.join(outside)} are outside {t0}-{t1} s.")
             continue
-        if not any(f.kind == kind for f in cited):
-            errors.append(f"{label}: kind {kind} needs at least one {kind} finding.")
+        if not any(f.kind == LEAD_KIND[kind] for f in cited):
+            errors.append(f"{label}: kind {kind} needs at least one {LEAD_KIND[kind]} finding.")
+            continue
+        proven = [f.kind for f in cited if f.kind in ("mistake", "good")]
+        if kind == "review" and proven:
+            errors.append(f"{label}: a review moment cites no mistake or good finding; use kind {proven[0]}.")
             continue
         if not any(c in ids for c in citations_in(because)):
             errors.append(f"{label}: pickedBecause must cite one of its findings, e.g. [{ids[0]}].")
             continue
-        lead = min((f for f in cited if f.kind == kind), key=lambda f: -f.severity)
+        lead = min((f for f in cited if f.kind == LEAD_KIND[kind]), key=lambda f: -f.severity)
         lasting = [f for f in cited if f.span]
         if lasting:  # The model sees only t; code widens the clip to show each lasting play in full.
             w0, w1 = play_window(lasting)
@@ -485,6 +528,10 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
         want = min(MIN_EACH, lead_kinds[kind])
         if kinds[kind] < want:
             errors.append(f"Include at least {want} {name}; got {kinds[kind]}.")
+    # Review moments only fill mistake slots the match cannot fill (as the ranker does)
+    allowed = MIN_EACH - min(MIN_EACH, lead_kinds["mistake"])
+    if kinds["review"] > allowed:
+        errors.append(f"At most {allowed} review moments: they only fill missing mistakes, and the match has {lead_kinds['mistake']}.")
     # Count every pick with known findings, even ones failing another rule, so one repair can fix all
     types: dict[tuple[str, str], int] = {}
     for p in picks:
@@ -493,14 +540,14 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
             leaders = [by_id[str(x)] for x in p.get("findingIds") or p.get("finding_ids") or [] if str(x) in by_id]
         except (KeyError, TypeError, AttributeError):
             continue
-        leaders = [f for f in leaders if f.kind == kind]
+        leaders = [f for f in leaders if f.kind == LEAD_KIND.get(kind)]
         if leaders:
             key = (kind, moment_type(max(leaders, key=lambda f: f.severity)))
             types[key] = types.get(key, 0) + 1
     # The ranker takes a third of one type when nothing else fits; never reject what it would pick
     ranked = Counter((m.kind, moment_type(by_id[m.finding_ids[0]])) for m in feasible)
     for (kind, typ), n in types.items():
-        others = sorted({moment_type(f) for f in findings if f.kind == kind} - {typ})
+        others = sorted({moment_type(f) for f in findings if f.kind == LEAD_KIND[kind]} - {typ})
         most = max(MAX_SAME, ranked[(kind, typ)])
         if n > most and others:
             errors.append(f"At most {most} {kind} moments may be about {typ}; got {n}. Use other findings, e.g. {', '.join(others[:4])}.")
@@ -508,6 +555,104 @@ def verify_moments(picks: list[dict[str, Any]], findings: list[Finding]) -> Mome
     moments.sort(key=lambda m: (m.round, m.t0))
     moments = [m.model_copy(update={"id": f"m{i}"}) for i, m in enumerate(moments, start=1)]
     return MomentCheck(not errors, errors, moments)
+
+
+KIND_NAMES = {"mistake": "a mistake", "good": "a good play", "review": "a review moment"}
+
+
+def repair_moments(
+    picks: list[dict[str, Any]], findings: list[Finding]
+) -> tuple[list[dict[str, Any]], list[str]] | None:
+    """Fit a near miss to the clip rules in code: each pick is valid on its own, but they clash or miss a kind.
+
+    Like the ranker, the kinds the rules require are placed first (mistakes, then good plays): the model's
+    picks of that kind, stronger first, then the code ranker's for what is still missing. The model's other
+    picks follow while there is room. A pick that clashes with one already placed goes, and so does a
+    supporting finding outside its pick's own window. Returns the new picks and what changed, for
+    ``verify_moments`` to check again; None when a pick is wrong on its own (the model is asked again).
+    """
+    by_id = {f.id: f for f in findings}
+    notes: list[str] = []
+
+    def tidy(i: int, p: dict[str, Any]) -> dict[str, Any]:
+        try:
+            t0, t1, ids = float(p["t0"]), float(p["t1"]), [str(x) for x in p.get("findingIds") or []]
+            leads = [by_id[x] for x in ids if x in by_id and by_id[x].kind == LEAD_KIND.get(p["kind"])]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return p
+        if not leads:
+            return p
+        if not 0 <= t0 < t1 or t1 - t0 > MAX_WINDOW_S:  # the window the prompt asks for, around the lead
+            lead = max(leads, key=lambda f: f.severity)
+            t0, t1 = round(max(0.0, lead.t - LEAD_S), 2), round(lead.t + TAIL_S, 2)
+            notes.append(f"set the window of moment {i} to {t0}-{t1} s")
+            p = {**p, "t0": t0, "t1": t1}
+        out = [x for x in ids if x in by_id and not t0 - 0.5 <= by_id[x].t <= t1 + 0.5]
+        if not out or not any(by_id[x].kind == LEAD_KIND[p["kind"]] for x in ids if x in by_id and x not in out):
+            return p
+        notes.append(f"removed {', '.join(out)} from moment {i} (outside its window)")
+        return {**p, "findingIds": [x for x in ids if x not in out]}
+
+    picks = [tidy(i, p) for i, p in enumerate(picks, start=1)]
+    if not picks or not all(verify_moments([p], findings).moments for p in picks):
+        return None
+    feasible = rank_moments(findings)
+    want = {k: min(MIN_EACH, sum(m.kind == k for m in feasible)) for k in ("mistake", "good")}
+    need = min(MIN_MOMENTS, len(feasible))
+
+    def broken(ps: list[dict[str, Any]]) -> list[str]:  # the rules that adding moments cannot fix
+        return [e for e in verify_moments(ps, findings).errors if not e.startswith(("Pick ", "Include at least"))]
+
+    def count(kind: str) -> int:
+        return sum(p["kind"] == kind for p in chosen)
+
+    # By identity: a ranker pick can equal the model's, which copies the summary and the 5 s/3 s window
+    number = {id(p): i for i, p in enumerate(picks, start=1)}
+    handled: set[int] = set()
+
+    def label(p: dict[str, Any]) -> str:
+        return f"moment {number[id(p)]}" if id(p) in number else p["findingIds"][0]
+
+    def place(p: dict[str, Any]) -> None:
+        handled.add(id(p))
+        errs = broken(chosen + [p])
+        if not errs:
+            chosen.append(p)
+            if id(p) not in number:
+                notes.append(f"added {p['findingIds'][0]} as {KIND_NAMES[p['kind']]}")
+        elif id(p) in number:  # the ranker's own picks that do not fit are skipped silently
+            why = (errs[0].split(": ", 1)[1] if errs[0].startswith("Moment") else errs[0]).split(";")[0].split(":")[0]
+            if other := re.search(r"moment (\d+)", why):  # numbered within chosen + [p]
+                why = why.replace(other.group(0), label(chosen[int(other.group(1)) - 1]))
+            notes.append(f"dropped {label(p)} ({why.rstrip('.')})")
+
+    # The window as the model writes it, from t; verify_moments widens it to show lasting plays in full
+    pool = [{"round": r.round, "t0": round(max(0.0, min(by_id[x].t for x in r.finding_ids) - LEAD_S), 2),
+             "t1": round(max(by_id[x].t for x in r.finding_ids) + TAIL_S, 2), "findingIds": r.finding_ids,
+             "kind": r.kind, "pickedBecause": r.picked_because}
+            for r in sorted(rank_moments(findings, 2 * TARGET), key=lambda m: -(m.score or 0.0))]
+    mine = sorted(picks, key=lambda p: -(verify_moments([p], findings).moments[0].score or 0.0))
+    chosen: list[dict[str, Any]] = []
+    for source in (mine, pool):
+        for kind in ("mistake", "good"):
+            for p in source:
+                if count(kind) >= want[kind]:
+                    break
+                if p["kind"] == kind and id(p) not in handled:
+                    place(p)
+    for p in mine:  # the model's other picks: extra mistakes and good plays, review moments
+        if id(p) in handled:
+            continue
+        if len(chosen) < TARGET:
+            place(p)
+        else:
+            notes.append(f"dropped {label(p)} (no room)")
+    for p in pool:  # the count, when the rules ask for fewer of each kind
+        if len(chosen) >= need:
+            break
+        if id(p) not in handled:
+            place(p)
+    return chosen, notes
 
 
 # --- template fallback -------------------------------------------------------

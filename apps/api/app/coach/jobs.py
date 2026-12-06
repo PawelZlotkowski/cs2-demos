@@ -3,7 +3,9 @@
 Every job ends in something the verifier accepted or in a code fallback:
 
 - selection: model picks → ``select_moments`` tool (verifies and stores) →
-  one repair → else the code ranker's moments stay.
+  a near miss is fitted to the clip rules in code (``repair_moments``); only
+  unusable output is sent back to the model once → else the code ranker's
+  moments stay.
 - explanation (moment or on-demand round): tool loop → ``verify_text`` →
   one repair → else the finding templates in the requested language.
 - Ask: same as explanation with 1–3 sentences; progress is reported per tool
@@ -45,7 +47,7 @@ from app.coach.review import (
     review_findings,
     review_numbers,
 )
-from app.coach.tools import TOOLS, MomentPick, _finding_row, _map_key, cross_match_findings, to_json
+from app.coach.tools import TOOLS, MomentPick, _finding_row, _map_key, cross_match_findings, player_match_refs, to_json
 from app.coach.verify import (
     CITATION_RE,
     LANGUAGE_NAMES,
@@ -53,6 +55,7 @@ from app.coach.verify import (
     autocite,
     citations_in,
     fallback_text,
+    repair_moments,
     verify_text,
 )
 from app.core.config import settings
@@ -76,6 +79,11 @@ ACROSS_TOOLS = {"list_matches", "find_moments", "get_player_history", "search_kn
 
 # Candidates shown to the selection model (plan §6.2: top ~40 by severity)
 MAX_CANDIDATES = 40
+# Thinking for moment selection, capped. Measured 1 Dec 2026 with Gemma 26B on three matches: full
+# thinking took 70-130 s per attempt; none took 10-12 s but wrote zero-length windows; 2048 tokens took
+# 31-35 s and every first answer passed the rules after repair_moments.
+SELECT_THINKING = True
+SELECT_THINKING_BUDGET = 2048  # tokens of reasoning, then the JSON
 MIN_GOOD_CANDIDATES = 12
 # Extra prompt rules per answer language (first live run, 26 Sep: weak Polish)
 LANGUAGE_NOTES = {
@@ -170,6 +178,9 @@ class SelectionOutcome:
     moments: list[SelectedMoment]
     source: str  # agent | ranker
     errors: list[str] = field(default_factory=list)
+    # agent | repaired (the coach's picks fitted to the clip rules in code) | rules (its picks broke them,
+    # so the ranker's stay) | unavailable (no answer from the model)
+    reason: str = ""
 
 
 @dataclass
@@ -272,54 +283,69 @@ class CoachJobs:
             "model": getattr(self.llm, "model", "unknown"),
             "promptVersion": prompt.version,
             "promptHash": hashlib.sha256(system.encode("utf-8")).hexdigest()[:12],
-            "thinking": True,
-            "sampling": self._sampling(True),
+            "thinking": SELECT_THINKING,
+            "thinkingBudget": SELECT_THINKING_BUDGET,
+            "sampling": self._sampling(SELECT_THINKING),
             "tools": ["select_moments"],
             "candidates": user.count("\nF"),
             "candidateIds": re.findall(r"^(F\d+) \|", user, re.M),
             "attempts": [],
         }
         errors: list[str] = []
+        reason = "rules"
         try:
             async with self.tools_factory() as tools:
                 record["toolsBackend"] = tools.kind
+
+                async def store(moments: list[Any]) -> list[str]:
+                    stored = json.loads(await tools.call(
+                        "select_moments", {"match_id": match_id, "player_id": player_id, "moments": moments}
+                    ))
+                    return stored.get("errors") or ([stored["error"]] if "error" in stored else [])
+
                 for attempt in range(2):
                     result = await asyncio.to_thread(
                         lambda: self.llm.chat(
                             messages,
                             response_format=json_schema_format("moments", schema),
-                            thinking=True,
+                            thinking=SELECT_THINKING,
+                            thinking_budget=SELECT_THINKING_BUDGET,
                         )
                     )
                     messages.append(result.assistant_message())
                     picks = parse_json_object(result.content)
+                    fix = None
                     if picks is None or not isinstance(picks.get("moments"), list):
                         errors = ["Answer with a JSON object {\"moments\": [...]}."]
                     else:
-                        stored = json.loads(
-                            await tools.call(
-                                "select_moments",
-                                {"match_id": match_id, "player_id": player_id, "moments": picks["moments"]},
-                            )
-                        )
-                        errors = stored.get("errors") or ([stored["error"]] if "error" in stored else [])
-                    record["attempts"].append(
-                        {"output": result.content, "reasoningChars": len(result.reasoning or ""), "errors": errors,
-                         "latencyS": round(result.latency_s, 3), "usage": result.usage}
-                    )
+                        errors = await store(picks["moments"])
+                        # A near miss (each pick valid, only the clip rules between them broken) is fixed in code
+                        fix = repair_moments(picks["moments"], findings) if errors else None
+                    tried: dict[str, Any] = {
+                        "output": result.content, "reasoningChars": len(result.reasoning or ""), "errors": errors,
+                        "latencyS": round(result.latency_s, 3), "usage": result.usage,
+                    }
+                    record["attempts"].append(tried)
+                    if fix is not None:
+                        tried["repaired"], tried["repairErrors"] = fix[1], await store(fix[0])
+                        errors = errors if tried["repairErrors"] else []
                     if not errors:
                         moments = a.moments(match_id, player_id)
-                        record.update(source="agent", ok=True)
+                        repaired = tried.get("repaired")
+                        record.update(source="agent", ok=True, **({"repaired": repaired} if repaired else {}))
                         self._trace(record)
-                        return SelectionOutcome(moments, "agent")
+                        return SelectionOutcome(moments, "agent", reason="repaired" if repaired else "agent")
+                    # Asking again costs another model run: only for output code cannot repair
+                    if fix is not None:
+                        break
                     if attempt == 0:
                         messages.append({"role": "user", "content": repair_message(errors, json_only=True)})
         except LLMError as exc:
-            errors = [str(exc)]
+            errors, reason = [str(exc)], "unavailable"
             logger.warning("Moment selection fell back to the ranker: %s", exc)
         record.update(source="ranker", ok=False, errors=errors)
         self._trace(record)
-        return SelectionOutcome(a.moments(match_id, player_id), "ranker", errors)
+        return SelectionOutcome(a.moments(match_id, player_id), "ranker", errors, reason=reason)
 
     def _selection_table(self, match_id: str, player_id: str, findings: list[Finding]) -> str:
         good = sorted((f for f in findings if f.kind == "good"), key=lambda f: -f.severity)
@@ -367,7 +393,7 @@ class CoachJobs:
             round_no = moment.round
             focus = (
                 f"Explain moment {moment.id}: round {moment.round}, {moment.t0:.1f}-{moment.t1:.1f} s "
-                f"on the round clock, a {moment.kind}. Picked because: {moment.picked_because}"
+                f"on the round clock, a {kind_text(moment.kind)}. Picked because: {moment.picked_because}"
             )
         elif target.startswith("w"):
             # A window the player bookmarked (doc 29 R08): "w5:12.0-24.0"
@@ -482,7 +508,7 @@ class CoachJobs:
             return expl
 
         moment_lines = [
-            f"- {m.id}: round {m.round}, {m.kind}, findings {', '.join(m.finding_ids)}. {m.picked_because}"
+            f"- {m.id}: round {m.round}, {kind_text(m.kind)}, findings {', '.join(m.finding_ids)}. {m.picked_because}"
             for m in moments
         ]
         user_lines = [
@@ -635,6 +661,7 @@ class CoachJobs:
         across = cross_match_findings(player_id) if player_id else []
         found = [f for _ref, _record, f in across]
         ctx = VerifyContext.build(found, extra_numbers={float(n) for n in re.findall(r"\d+(?:\.\d+)?", req.question)})
+        ctx.match_refs = set(player_match_refs(player_id)) if player_id else set()
         record: dict[str, Any] = {"job": "ask_across", "playerId": player_id, "lang": req.language, "question": req.question}
 
         def fallback() -> str:
@@ -980,17 +1007,20 @@ BARE_REF_SUBS = (
 )
 # A source named in brackets as if it were a citation: "[history]", "[matches list]"
 SOURCE_IN_BRACKETS_RE = re.compile(r"\s*\[(?:the\s+)?(?:history|historia|matches(?: list)?|lista mecz\w+|mecze)\]", re.I)
+# "M7 [M7:F14]" or "match M7 [M7:F14]": the citation chip already names that match
+OWN_REF_RE = re.compile(r"\b(?:[Mm]atch\s+)?(M\d+)\s*(?=\[[^\]]*?\b\1:F\d)")
 
 
 def drop_bare_match_refs(text: str) -> str:
     """Live Gemma kept writing match numbers in the sentence ("in Ancient on M6") despite the prompt;
-    they mean nothing to the player, so drop them outside the citation brackets."""
+    they mean nothing to the player, so drop them outside the citation brackets. Any left over
+    fail the verifier (``verify._match_claims``)."""
     text = SOURCE_IN_BRACKETS_RE.sub("", text)
     parts = re.split(r"(\[[^\]]*\])", text)
     for i in range(0, len(parts), 2):
         for rx, to in BARE_REF_SUBS:
             parts[i] = rx.sub(to, parts[i])
-    return "".join(parts)
+    return OWN_REF_RE.sub("", "".join(parts))
 
 
 def _knowledge_cards(question: str, map_name: str | None, side: str | None, k: int) -> list[str]:
@@ -1067,6 +1097,11 @@ def _finding_json(f: Finding) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+def kind_text(kind: str) -> str:
+    """How a prompt names a moment kind; a review moment must never read as a mistake."""
+    return "moment worth a look, not a proven mistake" if kind == "review" else kind
 
 
 def _runs_record(runs: list[AgentRun]) -> dict[str, Any]:

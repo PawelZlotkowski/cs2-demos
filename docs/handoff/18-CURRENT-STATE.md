@@ -65,7 +65,7 @@ Still in `prototype/analysis-studio.html` (reference): moment rail, Coach panel,
 ## Mocked / stubbed
 
 - **Sample fixture match:** moments/coach/home patterns from `apps/api/data/fixtures/sample-match.json` — **no** real round replay blobs (`is_sample`; pipeline skips it; clips skipped).
-- **Coach answers (legacy):** `POST /matches/{id}/coach` is still the scripted mock; the real path is `…/players/{pid}/ask`.
+- **Coach answers (legacy):** `POST /matches/{id}/coach` was the scripted mock; it was removed with the `/v1` API on 1 Dec 2026 (the mock service stays for tests). The real path is `/v1/matches/{id}/players/{pid}/ask`.
 - **CS:DM stub clips:** tiny placeholder MP4 bytes when `RR_CSDM_MODE=stub` (API/UI plumbing, not a polished encode). Clips are per round; the coach's per-moment clip queue (T40) is not yet connected to the CS:DM worker.
 - **LLM moment selection / explanations / Ask:** built (phase 2) but only exercised with a scripted model. With `RR_LLM_ENABLED` off, the code ranker's moments and the finding templates stand in. The Studio shows the explanation in the Analysis tab and answers in the Ask tab; answers built from templates say so.
 

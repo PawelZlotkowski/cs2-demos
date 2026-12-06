@@ -9,7 +9,7 @@ selection, individual signals and player decisions. [Polish quick start](docs/LA
 
 A browser Studio for reviewing CS2 demos with radar replay, selected moments, recorded clips and an evidence-based coach. Pawel and Aleksander are building it for their university project: first defence **17 November 2026**, final invited-user product and submission **6 December 2026**.
 
-**20 October status:** the selected material from the four project folders is organised here. Studio remains the application baseline. Phase 1 improvements are preserved as integration patches; they have **not** been merged into the running application. **Design is paused.** Tactical Lens is saved as a reference, not implemented or approved as the final design.
+**6 December status (submission):** the app works end to end on one PC: upload, player choice, parse, detectors, six selected moments, player-view clips, checked explanations in English and Polish, Ask and a Coach page across matches. It combines a self-hosted LLM (Gemma 4 26B-A4B on llama.cpp), an agent with tool calling, our own MCP server (`apps/mcp`, 13 tools), hybrid RAG (`apps/api/app/rag`, 338 passages) and a verifier that rejects any claim the demo data does not back. QLoRA fine-tuning and the user study were dropped. Evaluation: `eval/run_comparison.py` (model comparison and blind-rating sheet), `eval/knowledge/run_retrieval.py` (retrieval); results are written to `eval/results/`, which git ignores. Older notes below and under `docs/` are kept as history.
 
 ## Start here
 
@@ -48,7 +48,7 @@ A browser Studio for reviewing CS2 demos with radar replay, selected moments, re
 
 ## Run locally
 
-From this folder in PowerShell, run `./start-local.ps1 -Check`, then `./start-local.ps1`. Open `http://127.0.0.1:3003`. This uses the installed Python/Node dependencies and stores local data in ignored `.local/`. A plain start runs the full app, including the local model and CS2 recording, and starts the model server and recorder database if they are down; see the [runbook](docs/LOCAL-V1-RUNBOOK.md).
+From this folder in PowerShell, run `./start-local.ps1 -Check`, then `./start-local.ps1`. Open `http://127.0.0.1:3003`. This uses the installed Python/Node dependencies and stores local data in ignored `.local/`. A plain start runs the full app, including the local model and CS2 recording, and starts the model server and recorder database if they are down. `./stop-local.ps1` stops this checkout's processes, configured models and containers; shared Windows services stay running. Preview with `./stop-local.ps1 -WhatIf`; see the [runbook](docs/LOCAL-V1-RUNBOOK.md).
 
 ## Existing Docker baseline
 
@@ -58,11 +58,11 @@ For local Python/Node setup, model configuration, recording prerequisites and ch
 
 ## Ownership
 
-**Pawel:** application integration, API/parser, contracts, replay, recording, accounts, jobs and deployment.
+**Pawel:** the application: API/parser, detectors, MCP server and tools, agent, RAG, verifier, recording, Studio and the evaluation runners.
 
-**Aleksander:** model configuration, agent/RAG, datasets, bilingual evaluation, fine-tuning experiments and research reporting.
+**Aleksander:** clip reviews with written notes (they changed the detectors and prompts and are the few-shot examples) and blind ratings of the model answers.
 
-**Both:** labelling calibration, acceptance, invited-user feedback and the defence.
+**Both:** blind ratings and the defence. This differs from the split planned in the proposal.
 
 Use one authoritative backlog: [FINAL-DELIVERY-PLAN](docs/planning/FINAL-DELIVERY-PLAN.md). The integration checklist expands existing RR tasks rather than creating a competing schedule.
 

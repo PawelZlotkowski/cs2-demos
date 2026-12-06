@@ -37,6 +37,7 @@ export default function ProgressPage() {
   }, [playerId, attempt]);
 
   const refs = new Map((data?.matches ?? []).map((m) => [m.ref, m.matchId]));
+  const whenOf = new Map((data?.matches ?? []).map((m) => [m.ref, m.when]));
   const trends = data?.detectors.some((d) => d.per10Recent != null) ?? false;
   const maxCount = Math.max(1, ...(data?.detectors ?? []).flatMap((d) => d.counts));
   const byMap = new Map<string, ProgressResponse["zones"]>();
@@ -140,12 +141,15 @@ export default function ProgressPage() {
                           <span className="num">{z.deaths}</span>
                           <span>{z.zone}</span>
                           <span className="zone-ex">
-                            {z.examples.map((e) => {
+                            {z.examples.map((e, i) => {
                               const [ref, fid] = e.split(":");
                               const mid = refs.get(ref);
+                              const round = z.exampleRounds?.[i];
+                              // "Round 12" like the Coach's chips; the match and finding stay in the title
                               return mid ? (
-                                <Link key={e} className="cite" href={`/studio/${mid}?f=${fid}`}>
-                                  {e}
+                                <Link key={e} className="cite" href={`/studio/${mid}?f=${fid}`}
+                                  title={[whenOf.get(ref), round != null ? `round ${round}` : null, fid].filter(Boolean).join(", ")}>
+                                  {round != null ? `Round ${round}` : e}
                                 </Link>
                               ) : null;
                             })}

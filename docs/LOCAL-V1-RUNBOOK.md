@@ -12,7 +12,7 @@ cd C:\Users\pawel\Documents\cs2-demos-studio
 .\start-local.ps1
 ```
 
-Open **http://127.0.0.1:3003**. API documentation: **http://127.0.0.1:8003/docs**. Keep the terminal open; Ctrl+C stops the app processes started by this launcher. Saved matches persist in `.local/data`; logs are in `.local/logs/api.log` and `web.log`. Both locations are ignored by Git. Original demos stay in `demos/`.
+Open **http://127.0.0.1:3003**. API documentation: **http://127.0.0.1:8003/docs**. Keep the terminal open; Ctrl+C stops the app processes started by this launcher. To stop this checkout's app and labeller recorder, its configured model servers (matched by model path and port), and its Docker containers, run `.\stop-local.ps1` from the repository folder in PowerShell. Use `.\stop-local.ps1 -WhatIf` to preview the targets. The legacy `csdm-postgres` container reused by the launcher is also included. Docker Desktop, Steam/CS2, Tailscale and shared Windows services such as native PostgreSQL stay running. The script checks for remaining processes and reports failures; if Docker is unavailable, it warns that containers could not be checked. Saved matches persist in `.local/data`; logs are in `.local/logs/api.log` and `web.log`. Both locations are ignored by Git. Original demos stay in `demos/`.
 
 The launcher preserves existing `.env` files. It supplies explicit local settings, skips saved admin overrides on startup, disables account sign-in and binds both servers to loopback. This launch mode is for this PC, not the shared cloud deployment. If a port is already occupied, stop the previous launcher or choose `-ApiPort 8013 -WebPort 3013`.
 

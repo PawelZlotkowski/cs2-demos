@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/components/Icon";
 import { LoadingState } from "@/components/LoadingState";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -37,7 +38,8 @@ export default function HomePage() {
       pending = true;
       window.clearTimeout(timer);
       try {
-        const rows = await api.listMatches();
+        // The newest page is enough to find the latest unfinished match
+        const rows = (await api.listMatches()).items;
         const result = await newestUnfinished(rows);
         if (!live) return;
         setResume(result);
@@ -73,11 +75,9 @@ export default function HomePage() {
       : resume ? <MatchFolder key={resume.row.id} row={resume.row} path={resume.path} featured />
       : <UploadFolder />}
     {hasReviews && <><RecurringFindings />
+    {/* Looks like the Coach composer it opens, with the same send bead */}
     <Link className="home-ask" href="/coach#ask">Ask across matches
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M13.5 9.5a2 2 0 0 1-2 2H6l-3 2.5V4.5a2 2 0 0 1 2-2h6.5a2 2 0 0 1 2 2z" />
-        <path d="M6 6h4.5M6 8.5h3" />
-      </svg>
+      <Icon name="send" />
     </Link></>}
   </main>;
 }

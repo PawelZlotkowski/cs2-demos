@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
 import { findingLabel } from "@/lib/coach/findings";
@@ -9,6 +10,7 @@ import { useCoachedPlayer } from "@/lib/coach/players";
 import type { MatchRow, MatchStatus, ProgressResponse, StatusResponse } from "@/lib/contracts";
 import { playerRoundScore } from "@/lib/replay/roster";
 import { getMapMeta } from "@/lib/replay/maps";
+import { morphToStudio } from "@/lib/viewTransition";
 
 const stages: Record<MatchStatus, string> = {
   uploaded: "Received demo", decompressing: "Unpacking demo", decompressed: "Demo unpacked",
@@ -39,7 +41,7 @@ const icon = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke
   strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
 export function PlusIcon() {
-  return <svg {...icon}><path d="M8 3v10M3 8h10" /></svg>;
+  return <Icon name="plus" />;
 }
 
 export type ReviewPath = {
@@ -121,14 +123,16 @@ export function MatchFolder({ row, expanded, onMore, featured = false, path }: F
   const mapTitle = map?.displayName ?? (row.map && row.map !== "…" ? row.map : "Demo");
   const label = row.title || mapTitle;
   const nextLabel = retryError ?? (failed ? "Processing stopped" : null) ?? (next ? `Next: ${String(next.number).padStart(2, "0")} ${title ?? "Round " + next.round}` :
-    fullySeen ? "All moments seen" : ready ? `${row.moments} ${row.moments === 1 ? "moment" : "moments"}` : activeStage?.label ?? "Open processing");
+    // While processing, the heading already names the stage in the card's words; the foot says what is happening
+    fullySeen ? "All moments seen" : ready ? `${row.moments} ${row.moments === 1 ? "moment" : "moments"}` : activeStage ? "Processing" : "Open processing");
   const action = ready ? "Open moment" : row.status === "awaiting_setup" || row.status === "awaiting_player" ? "Set up review" : "View processing";
   const seenCount = seen?.filter(Boolean).length ?? 0;
   // The link's name replaces its content for screen readers, so it carries everything the folder shows.
   const summary = [label, ready && parts ? `${parts[0]}–${parts[1]}${result ? " " + result.toLowerCase() : ""}` : stages[row.status],
     row.when, row.playerName, seen?.length && !fullySeen ? `${seenCount} of ${seen.length} moments seen` : "", nextLabel].filter(Boolean).join(", ");
   return <article className="match-folder" data-featured={featured || undefined} data-failed={failed || undefined} data-map={map?.mapName}>
-    <Link className="folder-link" href={href} aria-label={featured ? `${action}: ${summary}` : `Open ${summary}`}>
+    <Link className="folder-link" href={href} aria-label={featured ? `${action}: ${summary}` : `Open ${summary}`}
+      onClick={openStudio ? (e) => morphToStudio(e, e.currentTarget.querySelector(".folder-map"), (to) => router.push(to)) : undefined}>
       {map?.radarImage && <span className="folder-map" aria-hidden="true" style={{ backgroundImage: `url(${map.radarImage})` }} />}
       <FolderFront />
       <span className="folder-tab">{mapTitle}</span>
@@ -148,7 +152,7 @@ export function MatchFolder({ row, expanded, onMore, featured = false, path }: F
         {failed ? null : featured ? <b className="folder-action">{action}</b> : !ready && status && activeIndex >= 0
           ? <small>Stage {activeIndex + 1} of {status.stages.length}</small>
           : <b className="folder-bead" aria-hidden="true" data-seen={fullySeen}>
-            <svg {...icon}><path d={fullySeen ? "M3.5 8.5l3 3 6-7" : "M6 3.5 10.5 8 6 12.5"} /></svg>
+            <Icon name={fullySeen ? "check" : "chevron"} />
           </b>}
       </span>
     </Link>

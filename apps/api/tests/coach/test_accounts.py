@@ -20,7 +20,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.auth import steam
-from app.auth.deps import SESSION_COOKIE
+from app.auth.deps import SESSION_COOKIE, is_public
 from app.auth.scope import can_write, visible_matches
 from app.auth.store import digest, users
 from app.coach import tools
@@ -43,10 +43,10 @@ def auth_on(monkeypatch, tmp_path):
 
 
 def new_client() -> TestClient:
-    return TestClient(app, base_url="http://localhost:3000")
+    return TestClient(app, base_url="http://localhost:3000/v1")
 
 
-def register(c: TestClient, username: str, invite: str | None = None, status: int = 200) -> dict:
+def register(c: TestClient, username: str, invite: str | None = None, status: int = 201) -> dict:
     r = c.post("/auth/register", json={"username": username, "password": PASSWORD, "inviteCode": invite})
     assert r.status_code == status, r.text
     return r.json()
@@ -54,7 +54,7 @@ def register(c: TestClient, username: str, invite: str | None = None, status: in
 
 def invite(admin: TestClient, role: str = "player") -> str:
     r = admin.post("/admin/invites", json={"count": 1, "role": role})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     return r.json()[0]["code"]
 
 
@@ -154,11 +154,11 @@ def test_the_last_admin_stays(people):
 def test_reset_code(people):
     _mid, _pid, admin, _alice, bob, _lab = people
     bob_id = bob.get("/users/me").json()["id"]
-    code = admin.post(f"/admin/users/{bob_id}/reset").json()["code"]
+    code = admin.post(f"/admin/users/{bob_id}/reset-code").json()["code"]
     c = new_client()
-    assert c.post("/auth/reset", json={"code": code, "password": "a brand new password"}).status_code == 200
+    assert c.post("/auth/password-reset", json={"code": code, "password": "a brand new password"}).status_code == 200
     assert bob.get("/users/me").status_code == 401  # old sessions end
-    assert c.post("/auth/reset", json={"code": code, "password": "another new password"}).status_code == 400
+    assert c.post("/auth/password-reset", json={"code": code, "password": "another new password"}).status_code == 400
 
 
 # --- ownership: every match route, walked as another user ---
@@ -196,14 +196,64 @@ def test_other_users_cannot_reach_a_match(people):
     assert alice.get(f"/matches/{mid}").status_code == 200
 
 
+def _all_routes() -> list[tuple[str, str]]:
+    from app.main import ROUTERS
+
+    return sorted(
+        (method, r.path) for router in ROUTERS for r in router.routes if isinstance(r, APIRoute) for method in r.methods - {"HEAD"}
+    )
+
+
+def test_every_route_needs_sign_in_and_admin_and_lab_need_the_role(people):
+    *_, bob, _lab = people
+    anon = new_client()
+    routes = _all_routes()
+    assert len(routes) > 100
+    for method, path in routes:
+        url = re.sub(r"\{[^}]+\}", "1", path)
+        if not is_public(path):
+            assert anon.request(method, url, json={}).status_code == 401, f"{method} {url} answered without sign-in"
+        if path.startswith(("/admin/", "/lab/")):
+            assert bob.request(method, url, json={}).status_code == 403, f"{method} {url} let a player in"
+
+
+def test_every_read_answers_without_a_server_error(people, monkeypatch):
+    """Walks every GET as the admin, so a response model that does not fit its data fails here, not in use."""
+    mid, pid, admin, *_ = people
+    monkeypatch.setattr(settings, "lab_enabled", True)
+    skip = ("/auth/steam/", "/admin/backup", "/users/me/export", ".mp4", ".csv")
+    for method, path in _all_routes():
+        if method != "GET" or any(s in path for s in skip):
+            continue
+        url = re.sub(r"\{[^}]+\}", "1", path.replace("{match_id}", mid).replace("{player_id}", pid))
+        r = admin.get(url, follow_redirects=False)
+        assert r.status_code < 500, f"GET {url} answered {r.status_code}: {r.text[:300]}"
+
+
 def test_matches_and_coach_are_scoped(people):
     mid, pid, _admin, alice, bob, _lab = people
-    assert [m["id"] for m in alice.get("/matches").json()] == [mid]
-    assert bob.get("/matches").json() == []
+    assert [m["id"] for m in alice.get("/matches").json()["items"]] == [mid]
+    assert bob.get("/matches").json()["items"] == []
     assert [p["id"] for p in alice.get("/players").json()] == [pid]
     assert bob.get("/players").json() == []
     assert bob.get(f"/players/{pid}/progress").status_code == 404
     assert bob.post(f"/players/{pid}/ask", json={"question": "What do I do wrong?"}).status_code == 404
+
+
+def test_lists_come_in_pages(people):
+    mid, _pid, admin, alice, *_ = people
+    page = admin.get("/admin/users?limit=2&offset=1").json()
+    assert (len(page["items"]), page["total"], page["limit"], page["offset"]) == (2, 4, 2, 1)  # pawel, alice, bob, partner
+    mine = alice.get("/matches?limit=1").json()
+    assert [m["id"] for m in mine["items"]] == [mid] and mine["total"] == 1
+    key = mine["items"][0]["map"].lower().removeprefix("de_")
+    assert alice.get(f"/matches?map=de_{key.upper()}").json()["total"] == 1  # the map filter ignores case and de_
+    assert alice.get("/matches?map=Nuke").json() == {"items": [], "total": 0, "limit": 48, "offset": 0}
+    assert alice.get("/matches?limit=0").status_code == 422
+    alice_id = alice.get("/users/me").json()["id"]
+    assert [m["id"] for m in admin.get(f"/admin/matches?owner={alice_id}").json()["items"]] == [mid]
+    assert admin.get("/admin/matches?owner=nobody").json()["total"] == 0
+    assert admin.get("/admin/audit?limit=1").json()["limit"] == 1
 
 
 def test_labeller_reads_but_does_not_write(people):
@@ -232,7 +282,7 @@ def test_csrf_origin_check(people):
     r = alice.post(f"/matches/{mid}/bookmarks", json={"round": 1, "t": 2, "note": "hi"}, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403
     r = alice.post(f"/matches/{mid}/bookmarks", json={"round": 1, "t": 2, "note": "hi"}, headers={"Origin": "http://localhost:3000"})
-    assert r.status_code == 200
+    assert r.status_code == 201
 
 
 # --- the user's own data ---
@@ -241,7 +291,7 @@ def test_csrf_origin_check(people):
 def test_rename_feedback_progress_and_history(people):
     mid, pid, _admin, alice, *_ = people
     assert alice.patch(f"/matches/{mid}", json={"title": "Scrim vs Ajax"}).status_code == 200
-    assert alice.get("/matches").json()[0]["title"] == "Scrim vs Ajax"
+    assert alice.get("/matches").json()["items"][0]["title"] == "Scrim vs Ajax"
     assert alice.post(f"/matches/{mid}/feedback", json={"target": "m1", "verdict": "useful"}).status_code == 204
     assert alice.post(f"/matches/{mid}/feedback", json={"target": "m1", "verdict": "not_right", "note": "wrong round"}).status_code == 204
     fb = alice.get(f"/matches/{mid}/feedback").json()
@@ -251,7 +301,7 @@ def test_rename_feedback_progress_and_history(people):
     with alice.stream("POST", f"/matches/{mid}/players/{pid}/ask", json={"question": "Why did I die?"}) as r:
         body = "".join(r.iter_text())
     assert "event: answer" in body
-    history = alice.get(f"/matches/{mid}/ask-history").json()
+    history = alice.get(f"/matches/{mid}/asks").json()
     assert history[-1]["question"] == "Why did I die?" and history[-1]["answer"]
     assert alice.get("/users/me/progress").status_code == 200
 
@@ -266,7 +316,7 @@ def test_export_and_delete_account(people):
     assert alice.request("DELETE", "/users/me", json={"confirm": "alice"}).status_code == 204
     assert repo.get(mid) is None
     assert not (repo.matches_dir / mid).exists()
-    assert "alice" not in [u["username"] for u in admin.get("/admin/users").json()]
+    assert "alice" not in [u["username"] for u in admin.get("/admin/users").json()["items"]]
 
 
 def test_ask_history_does_not_rebind_old_finding_ids_after_reanalysis(people):
@@ -274,22 +324,22 @@ def test_ask_history_does_not_rebind_old_finding_ids_after_reanalysis(people):
     mid, pid, _admin, alice, *_ = people
     response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question':'What happened?'})
     assert 'event: answer' in response.text
-    [saved] = alice.get(f'/matches/{mid}/ask-history').json()
+    [saved] = alice.get(f'/matches/{mid}/asks').json()
     assert saved['evidenceVersion']
     with repo.analysis._connect() as con:
         row = con.execute('SELECT finding_id,json FROM findings WHERE match_id=? AND player_id=? LIMIT 1', (mid,pid)).fetchone()
         value = json.loads(row[1]); value['summary'] = 'A different observation after reanalysis.'
         con.execute('UPDATE findings SET json=? WHERE match_id=? AND player_id=? AND finding_id=?', (json.dumps(value),mid,pid,row[0]))
-    assert alice.get(f'/matches/{mid}/ask-history').json() == []
+    assert alice.get(f'/matches/{mid}/asks').json() == []
     assert users().asks(saved['userId'], mid)[0]['id'] == saved['id']  # Export/history retains it.
     users().add_ask(saved['userId'],mid,pid,'Legacy question','Unversioned answer',['F1'],'agent','en')
-    assert alice.get(f'/matches/{mid}/ask-history').json() == []
+    assert alice.get(f'/matches/{mid}/asks').json() == []
 
 
 def test_ask_rejects_answer_if_analysis_changes_while_it_runs(people, monkeypatch):
     mid, pid, _admin, alice, *_ = people
     versions = iter(['before-reanalysis', 'after-reanalysis'])
-    monkeypatch.setattr('app.api.routes.answer_evidence_version', lambda *args: next(versions))
+    monkeypatch.setattr('app.api.v1.coach.answer_evidence_version', lambda *args: next(versions))
     response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question':'What happened?'})
     assert 'event: error' in response.text and 'analysis changed' in response.text
     assert 'event: answer' not in response.text
@@ -299,13 +349,13 @@ def test_how_to_answer_survives_an_analysis_running_in_the_background(people, mo
     from app.coach.jobs import AskOutcome
     mid, pid, _admin, alice, *_ = people
     versions = iter(['before-reanalysis', 'after-reanalysis'])
-    monkeypatch.setattr('app.api.routes.answer_evidence_version', lambda *args: next(versions, 'later'))
+    monkeypatch.setattr('app.api.v1.coach.answer_evidence_version', lambda *args: next(versions, 'later'))
 
     class Jobs:
         async def ask(self, *args, **kwargs):
             return AskOutcome('Crossfire Ramp from two angles [K12345].', ['K12345'], 'agent')
 
-    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    monkeypatch.setattr('app.processing.pipeline.coach_jobs', lambda repo: Jobs())
     response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'How do I hold B site?'})
     assert 'event: answer' in response.text and 'analysis changed' not in response.text
 
@@ -318,17 +368,39 @@ def test_coach_page_history_maps_its_match_refs(people, monkeypatch):
         async def ask_across(self, *args, **kwargs):
             return AskOutcome('You die early on A [M1:F1].', ['M1:F1'], 'agent')
 
-    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    monkeypatch.setattr('app.processing.pipeline.coach_jobs', lambda repo: Jobs())
     assert 'event: answer' in alice.post(f'/players/{pid}/ask', json={'question': 'Where do I die?'}).text
-    [row] = alice.get(f'/players/{pid}/ask-history').json()
+    [row] = alice.get(f'/players/{pid}/asks').json()
     assert row['matches'] == {'M1': mid}
+
+
+def test_coach_page_answer_survives_another_match_analysed_meanwhile(people, monkeypatch):
+    from app.coach import evidence
+    from app.coach.jobs import AskOutcome
+    mid, pid, _admin, alice, *_ = people
+    refs = {'M1': mid}
+    monkeypatch.setattr(evidence, 'player_match_refs', lambda player_id: dict(refs))
+    change = {}
+
+    class Jobs:
+        async def ask_across(self, *args, **kwargs):
+            refs.update(change)  # what finishes analysing while the coach writes
+            return AskOutcome('You die early on A [M1:F1].', ['M1:F1'], 'agent')
+
+    monkeypatch.setattr('app.processing.pipeline.coach_jobs', lambda repo: Jobs())
+    change['M2'] = 'match-analysed-meanwhile'
+    text = alice.post(f'/players/{pid}/ask', json={'question': 'Where do I die?'}).text
+    assert 'event: answer' in text and 'analysis changed' not in text
+    change['M1'] = 'match-renumbered'  # the cited match itself changed: the answer must still be refused
+    text = alice.post(f'/players/{pid}/ask', json={'question': 'Where do I die?'}).text
+    assert 'analysis changed' in text and 'event: answer' not in text
 
 
 def test_a_stopped_question_frees_the_ask_and_is_not_saved(monkeypatch):
     """Stop then ask again: the next question queues behind the abandoned one instead of a 429."""
     from types import SimpleNamespace
 
-    from app.api import routes
+    from app.api.v1 import coach as routes
     from app.coach.jobs import AskOutcome
 
     saved: list[str] = []
@@ -380,14 +452,14 @@ def test_a_slow_answer_keeps_its_stream_alive(people, monkeypatch):
 
     from app.coach.jobs import AskOutcome
     mid, pid, _admin, alice, *_ = people
-    monkeypatch.setattr('app.api.routes.ASK_HEARTBEAT_S', 1)
+    monkeypatch.setattr('app.api.v1.coach.ASK_HEARTBEAT_S', 1)
 
     class Jobs:
         async def ask(self, *args, **kwargs):
             await asyncio.sleep(2.5)
             return AskOutcome('Crossfire Ramp from two angles [K12345].', ['K12345'], 'agent')
 
-    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    monkeypatch.setattr('app.processing.pipeline.coach_jobs', lambda repo: Jobs())
     response = alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'How do I hold B site?'})
     assert ': keep-alive' in response.text and 'event: answer' in response.text
 
@@ -402,9 +474,9 @@ def test_ask_history_is_bound_to_knowledge_sources_too(people, monkeypatch, tmp_
     index = KnowledgeIndex(tmp_path / 'knowledge-history.db', sources)
     monkeypatch.setattr('app.coach.evidence.default_index', lambda: index)
     assert 'event: answer' in alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question':'What happened?'}).text
-    assert len(alice.get(f'/matches/{mid}/ask-history').json()) == 1
+    assert len(alice.get(f'/matches/{mid}/asks').json()) == 1
     document.write_text('## Visibility\n\nSight lines need evidence.\n\n## Trading\n\nProximity needs context.')
-    assert alice.get(f'/matches/{mid}/ask-history').json() == []
+    assert alice.get(f'/matches/{mid}/asks').json() == []
 
 
 def test_share_link(people, monkeypatch):
@@ -451,6 +523,31 @@ def test_shared_replay_stays_in_its_match(people, monkeypatch):
     assert anon.get(f"/shared/{token}/rounds").status_code == 404
 
 
+def test_shared_review_carries_only_the_review_and_no_steam_id_in_text(people, monkeypatch):
+    from app.models.contracts import MomentExplanation
+
+    mid, pid, _admin, alice, *_ = people
+    monkeypatch.setattr(settings, "share_links", True)
+    stranger = "76561190000000001"  # not in the roster
+    moment = repo.analysis.moments(mid, pid)[0].id
+    texts = {moment: f"Traded by {pid}.", "summary": f"Lost a duel to {stranger}.", "wrapup": "Keep it up.",
+             "r3": "The owner asked about round 3.", "w2:24.5-34.5": "A window the owner bookmarked."}
+    for target, text in texts.items():
+        repo.analysis.save_explanation(mid, pid, MomentExplanation(target=target, lang="en", text=text, source="template"))
+    # A player missing from the analysis roster is named by SteamID in the finding templates
+    real = repo.analysis.findings
+    monkeypatch.setattr(repo.analysis, "findings", lambda m, p: [f.model_copy(update={"summary": f"Killed by {pid}"}) for f in real(m, p)])
+    token = alice.post(f"/matches/{mid}/share").json()["token"]
+
+    r = new_client().get(f"/shared/{token}")
+    view, me = r.json(), r.json()["playerId"]
+    # Picked moments, summary and wrap-up only: no on-demand rounds or bookmark windows
+    assert {moment, "summary", "wrapup"} <= set(view["explanations"]) <= {m["id"] for m in view["moments"]} | {"summary", "wrapup"}
+    assert view["explanations"][moment] == f"Traded by {me}." and view["explanations"]["summary"] == "Lost a duel to unknown."
+    assert view["findings"][0]["summary"] == f"Killed by {me}"
+    assert not re.search(r"7656119\d{10}", r.text)
+
+
 # --- admin panel API ---
 
 
@@ -474,7 +571,7 @@ def test_admin_overview_jobs_storage_and_matches(people):
     assert ov["counts"]["users"] == 4 and ov["counts"]["matches"] >= 1
     assert "gpu" in admin.get("/admin/jobs").json()
     assert admin.get("/admin/storage").json()["folders"]
-    rows = admin.get("/admin/matches").json()
+    rows = admin.get("/admin/matches").json()["items"]
     assert any(r["id"] == mid and r["ownerName"] == "alice" for r in rows)
     assert admin.get("/admin/model").status_code == 200
 
@@ -502,9 +599,9 @@ def test_backup_and_restore(people):
     r = admin.get("/admin/backup")
     assert r.status_code == 200
     assert "matches.db" in zipfile.ZipFile(io.BytesIO(r.content)).namelist()
-    r2 = admin.post("/admin/restore", files={"file": ("b.zip", io.BytesIO(r.content), "application/zip")})
+    r2 = admin.post("/admin/backup/restore", files={"file": ("b.zip", io.BytesIO(r.content), "application/zip")})
     assert r2.status_code == 200 and r2.json()["restart"] is True
-    bad = admin.post("/admin/restore", files={"file": ("b.zip", io.BytesIO(b"not a zip"), "application/zip")})
+    bad = admin.post("/admin/backup/restore", files={"file": ("b.zip", io.BytesIO(b"not a zip"), "application/zip")})
     assert bad.status_code == 400
 
 
@@ -518,7 +615,7 @@ def test_study_export_is_pseudonymous(people):
 def test_read_tokens_cannot_write(people):
     mid, _pid, admin, *_ = people
     token = admin.post("/admin/tokens", json={"name": "LM Studio", "scope": "read"}).json()["token"]
-    bare = TestClient(app)
+    bare = TestClient(app, base_url="http://testserver/v1")
     headers = {"Authorization": f"Bearer {token}"}
     assert bare.get("/matches", headers=headers).status_code == 200
     assert bare.post(f"/matches/{mid}/bookmarks", json={"round": 1, "t": 1, "note": "x"}, headers=headers).status_code == 403
@@ -701,9 +798,9 @@ def test_on_demand_coach_text_uses_the_gpu_queue(analysed):
     mid, pid = analysed
     c, base = new_client(), f"/matches/{mid}/players/{pid}"
     assert c.get(f"{base}/moments/m1/explanation").status_code == 200
-    assert c.post(f"{base}/rounds/2/explain", json={}).status_code == 200
+    assert c.post(f"{base}/rounds/2/explanation", json={}).status_code == 200
     assert c.get(f"{base}/review/summary").status_code == 200
-    assert c.get(f"{base}/review/wrapup").status_code == 200
+    assert c.get(f"{base}/review/wrap-up").status_code == 200
     kinds = sorted(j["kind"] for j in gpu.snapshot()["finished"] if j["matchId"] == mid)
     assert kinds == ["explain", "explain_round", "review", "review"]
 

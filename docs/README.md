@@ -6,6 +6,8 @@ Everything written about Round Reviewer, grouped by what you are trying to do.
 
 ## Start here
 
+**1 December 2026:** [API audit plan](planning/API-AUDIT-PLAN-2026-12-01.md): `/v1` versioning, one router and docs tag per domain, a rename table, typed responses, and the four phases to get there. [Audit fix run](planning/API-FIX-RUN-2026-12-01.md): the 20 findings of the follow-up audit (API freeze, upload limits, Steam linking, shared plans and more) as one unattended run.
+
 **24 November 2026, for the 25 November defence (5 minutes plus 5 for questions):** [interim brief](planning/INTERIM-BRIEF-2026-11-25.md) (proposal vs app, numbers, limits, plan), [course map](planning/GENAI-COURSE-MAP-2026-11-25.md) (each Generative AI course topic: theory, how we use it, questions), [technologies explained](planning/TECH-EXPLAINED-2026-11-25.md) (one answer per row of the "seven of eight topics" slide, ready for Notion) and the updated [run sheet](planning/WEDNESDAY-RUN-SHEET-2026-11-25.md).
 
 **22 November 2026:** [project audit](PROJECT-AUDIT-2026-11-22.md) (proposal vs reality, software and AI audit, continue-or-restart), [Wednesday run sheet](planning/WEDNESDAY-RUN-SHEET-2026-11-25.md) for the 25 November presentation, and [improvement plan](planning/IMPROVEMENT-PLAN-2026-11-22.md) with dated tasks to 6 December.

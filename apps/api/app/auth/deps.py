@@ -1,10 +1,12 @@
 """Who is asking, and may they (docs 27 §2, 30 §3).
 
 ``guard`` runs before every route of the API routers. It resolves the user
-from the session cookie or an API token, applies the role rules by path,
-checks ownership of any ``{match_id}`` in the path, and sets the coach scope.
-Keeping it in one place means a new route is protected without remembering
-to add a dependency; the route-walking test in ``tests/test_auth.py`` checks it.
+from the session cookie or an API token, checks ownership of any
+``{match_id}`` in the path, and sets the coach scope. Keeping it in one place
+means a new route is protected without remembering to add a dependency. Roles
+are dependencies on the routers that need them (``require_role``: the admin and
+Lab routers, and two admin-only routes); the route-walking tests in
+``tests/coach/test_accounts.py`` check both.
 """
 
 from __future__ import annotations
@@ -12,7 +14,9 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 
+from app.api.v1 import PREFIX
 from app.auth import scope
 from app.auth.store import users
 from app.core.config import settings
@@ -34,18 +38,9 @@ LOCAL_USER: dict[str, Any] = {
     "last_seen_at": None,
 }
 
-# Reachable without signing in
-PUBLIC_PATHS = {"/", "/health", "/features"}
+# Reachable without signing in (paths inside the API version; `/` and `/health` have no guard at all)
+PUBLIC_PATHS = {"/features"}
 PUBLIC_PREFIXES = ("/auth/", "/shared/")
-
-# Role rules by path prefix: (method or None for any, prefix, roles)
-ROLE_RULES: list[tuple[str | None, str, set[str]]] = [
-    (None, "/admin/", {"admin"}),
-    ("POST", "/lab/dataset/export", {"admin"}),
-    (None, "/lab/", {"admin", "labeller"}),
-    ("POST", "/knowledge/notes", {"admin"}),
-]
-
 
 def client_ip(request: Request) -> str | None:
     forwarded = request.headers.get("x-forwarded-for")
@@ -83,13 +78,6 @@ def is_public(path: str) -> bool:
     return path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
 
 
-def roles_for(method: str, path: str) -> set[str] | None:
-    for rule_method, prefix, roles in ROLE_RULES:
-        if (rule_method is None or rule_method == method) and (path == prefix.rstrip("/") or path.startswith(prefix)):
-            return roles
-    return None
-
-
 def check_match(user: dict[str, Any], match_id: str, method: str) -> None:
     """404 unless the user may use that match: owner, admin, or a labeller reading it."""
     from app.repositories.matches import repo
@@ -104,8 +92,17 @@ def check_match(user: dict[str, Any], match_id: str, method: str) -> None:
     raise HTTPException(status_code=404, detail="Match not found.")
 
 
-async def guard(request: Request) -> None:
-    path = request.url.path
+session_cookie = APIKeyCookie(name=SESSION_COOKIE, scheme_name="Session cookie", auto_error=False, description="Set by `POST /auth/login`.")
+api_token = HTTPBearer(scheme_name="API token", auto_error=False, description="An API token from the admin panel.")
+
+
+async def guard(
+    request: Request,
+    # Declared so /docs shows both ways to sign in; resolve_user reads them itself
+    _cookie: str | None = Depends(session_cookie),
+    _token: HTTPAuthorizationCredentials | None = Depends(api_token),
+) -> None:
+    path = request.url.path.removeprefix(PREFIX)
     user = resolve_user(request)
     if is_public(path):
         return
@@ -113,9 +110,6 @@ async def guard(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Sign in first.")
     if request.state.token_scope == "read" and request.method not in SAFE_METHODS:
         raise HTTPException(status_code=403, detail="This token can only read.")
-    roles = roles_for(request.method, path)
-    if roles is not None and user["role"] not in roles:
-        raise HTTPException(status_code=403, detail="You do not have access to that.")
     match_id = request.path_params.get("match_id")
     if match_id:
         check_match(user, match_id, request.method)

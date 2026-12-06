@@ -22,7 +22,7 @@ def test_my_asks_lists_every_saved_row(people, monkeypatch):  # noqa: F811
         async def ask(self, *args, **kwargs):
             return AskOutcome('You were caught rotating [F1].', ['F1'], 'agent')
 
-    monkeypatch.setattr('app.api.routes.pipeline_module.coach_jobs', lambda repo: Jobs())
+    monkeypatch.setattr('app.processing.pipeline.coach_jobs', lambda repo: Jobs())
     assert 'event: answer' in alice.post(f'/players/{pid}/ask', json={'question': 'Where do I die?'}).text
     assert 'event: answer' in alice.post(f'/matches/{mid}/players/{pid}/ask', json={'question': 'What happened?', 'round': 2}).text
 

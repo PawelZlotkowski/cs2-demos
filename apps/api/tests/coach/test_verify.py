@@ -261,6 +261,34 @@ def test_picks_too_close_in_one_round():
     assert any("too close" in e for e in r.errors)
 
 
+def test_review_moments_only_fill_missing_mistakes():
+    fs = [finding("F1", round=1, t=10.0, detector="unused_utility", template="unused_utility"),
+          *(finding(f"F{i}", round=i, t=20.0, kind="good", detector="good_plays", template=f"good_plays.{p}")
+            for i, p in ((2, "multi_kill"), (3, "entry_kill"), (4, "clutch"))),
+          *(finding(f"F{i}", round=i, t=20.0, kind="context", detector=d, template=d, severity=0.6)
+            for i, d in ((5, "opening_duel"), (6, "team_flash"), (7, "shot_while_moving"))),
+          finding("F8", round=5, t=22.0, detector="dry_peek", template="dry_peek")]
+
+    def p(fid, kind, ids=None):
+        f = next(x for x in fs if x.id == fid)
+        return {"round": f.round, "t0": f.t - 5, "t1": f.t + 3, "findingIds": ids or [fid], "kind": kind,
+                "pickedBecause": f"[{fid}] reason"}
+
+    base = [p("F1", "mistake"), p("F2", "good"), p("F3", "good"), p("F4", "good")]
+    no_dry_peek = fs[:-1]
+    r = verify_moments([*base, p("F5", "review"), p("F6", "review")], no_dry_peek)
+    assert r.ok, r.errors
+    assert [m.kind for m in r.moments] == ["mistake", "good", "good", "good", "review", "review"]
+    r = verify_moments([p("F1", "mistake"), p("F2", "good"), p("F3", "good"), *(p(f"F{i}", "review") for i in (5, 6, 7))], no_dry_peek)
+    assert any("At most 2 review moments" in e for e in r.errors), r.errors
+    r = verify_moments([*base, p("F5", "review", ["F5", "F8"])], fs)
+    assert any("cites no mistake or good finding" in e for e in r.errors), r.errors
+    r = verify_moments([*base, p("F1", "review")], no_dry_peek)
+    assert any("needs at least one context finding" in e for e in r.errors), r.errors
+    r = verify_moments([pick("F1"), pick("F3"), pick("F4", "good"), pick("F5", "good"), pick("F7", "review")], FINDINGS)
+    assert any("At most 0 review moments" in e for e in r.errors), r.errors  # FINDINGS has 3+ mistakes
+
+
 def test_scarce_findings_lower_the_bar():
     few = FINDINGS[:1] + [FINDINGS[3]]
     assert verify_moments([pick("F1"), pick("F4", "good")], few).ok

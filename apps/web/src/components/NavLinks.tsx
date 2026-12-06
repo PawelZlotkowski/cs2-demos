@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { PillBubble } from "@/components/PillBubble";
 import { api } from "@/lib/api/client";
 
@@ -72,9 +73,7 @@ export function NavLinks() {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 5h11M2.5 11h11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
+        <Icon name="menu" />
       </button>
       <div className="nav-links" id="main-links" data-open={open}>
         <PillBubble value={pathname} />

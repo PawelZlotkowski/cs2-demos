@@ -7,7 +7,7 @@ type Props = {
   /** Round number -> won by the coached player's team (from RoundStats). */
   won: ReadonlyMap<number, boolean>;
   /** Round number -> glyph of the moment picked in it. */
-  moments: ReadonlyMap<number, "mistake" | "strength">;
+  moments: ReadonlyMap<number, "mistake" | "strength" | "note">;
   currentRoundId: string | null;
   onSelect: (roundId: string) => void;
 };
@@ -31,7 +31,7 @@ export function RoundStrip({ rounds, won, moments, currentRoundId, onSelect }: P
               className="rs-cell"
               data-won={w == null ? undefined : String(w)}
               aria-current={r.id === currentRoundId ? "true" : undefined}
-              aria-label={`Round ${r.number}, ${result}${glyph ? `, ${glyph === "mistake" ? "a mistake" : "a good play"} picked` : ""}`}
+              aria-label={`Round ${r.number}, ${result}${glyph ? `, ${glyph === "mistake" ? "a mistake" : glyph === "strength" ? "a good play" : "a moment worth a look"} picked` : ""}`}
               title={`Round ${r.number}, ${result}`}
               onClick={() => onSelect(r.id)}
             >

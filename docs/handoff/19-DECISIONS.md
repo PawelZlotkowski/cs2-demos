@@ -37,6 +37,7 @@ Don't reverse any of these without the owner's approval. Each lists the decision
     - *Consequence:* the same words and the same outlined "live" chip in all three places.
 12. **Restrained motion.**
     - *Consequence:* GSAP only for time, space and continuity; CSS for small state changes; instant keyboard actions; reduced motion respected.
+    - *Amended by the owner, 1 Dec 2026 (for the 9 Dec demo):* pages rise in once on mount, skeletons carry a sheen, and the coach's thinking line shimmers; loops only for real in-progress states. Inventory in [11](./11-MOTION-SYSTEM.md).
 13. **Visible personalisation, evidence only.**
     - *Consequence:* every "N of M" claim is shown with dots and the list of matches. No gamification.
 14. **Stage-first responsive behaviour.**

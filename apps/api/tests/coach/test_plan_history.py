@@ -11,7 +11,7 @@ from app.main import app
 from app.repositories.extras import ExtrasRepository, extras
 from tests.coach.test_accounts import auth_on, people  # noqa: F401 - the fixtures are used by name
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://testserver/v1")
 
 
 def history_rows(pid: str) -> int:
@@ -22,21 +22,21 @@ def history_rows(pid: str) -> int:
 def test_new_plan_keeps_the_old_one_and_ticks_add_nothing(analysed):
     _mid, pid = analysed
     first = client.get(f"/players/{pid}/plan?lang=en").json()
-    assert client.get(f"/players/{pid}/plans?lang=en").json() == []
+    assert client.get(f"/players/{pid}/plan/history?lang=en").json() == []
     assert history_rows(pid) == 1
 
-    client.put(f"/players/{pid}/plan/{first['items'][0]['detector']}?lang=en", json={"done": True})
+    client.put(f"/players/{pid}/plan/items/{first['items'][0]['detector']}?lang=en", json={"done": True})
     assert history_rows(pid) == 1
 
     second = client.post(f"/players/{pid}/plan?lang=en").json()
     third = client.post(f"/players/{pid}/plan?lang=en").json()
-    earlier = client.get(f"/players/{pid}/plans?lang=en").json()
+    earlier = client.get(f"/players/{pid}/plan/history?lang=en").json()
     assert [p["createdAt"] for p in earlier] == [second["createdAt"], first["createdAt"]]
     assert third["createdAt"] not in {p["createdAt"] for p in earlier}
     assert earlier[1]["text"] == first["text"] and earlier[1]["items"][0]["detector"] == first["items"][0]["detector"]
     assert not earlier[1]["items"][0]["done"]  # as saved, read-only
-    assert client.get(f"/players/{pid}/plans?lang=pl").json() == []
-    assert client.get("/players/nobody/plans").status_code == 404
+    assert client.get(f"/players/{pid}/plan/history?lang=pl").json() == []
+    assert client.get("/players/nobody/plan/history").status_code == 404
 
 
 def test_backfill_copies_the_current_plan_once(tmp_path):
@@ -64,5 +64,5 @@ def test_earlier_plans_are_scoped(people):
     _mid, pid, _admin, alice, bob, _lab = people
     alice.get(f"/players/{pid}/plan?lang=en")
     alice.post(f"/players/{pid}/plan?lang=en")
-    assert len(alice.get(f"/players/{pid}/plans?lang=en").json()) == 1
-    assert bob.get(f"/players/{pid}/plans?lang=en").status_code == 404
+    assert len(alice.get(f"/players/{pid}/plan/history?lang=en").json()) == 1
+    assert bob.get(f"/players/{pid}/plan/history?lang=en").status_code == 404

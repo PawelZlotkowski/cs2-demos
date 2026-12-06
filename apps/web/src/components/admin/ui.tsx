@@ -43,6 +43,38 @@ export function PageHead({ title, lede, children }: { title: string; lede?: Reac
   );
 }
 
+/** Earlier and later pages of a paged list; nothing when every row fits on one page. */
+export function Pager({
+  offset,
+  total,
+  size,
+  onChange,
+  back = "Previous",
+  forward = "Next",
+}: {
+  offset: number;
+  total: number;
+  size: number;
+  onChange: (offset: number) => void;
+  back?: string;
+  forward?: string;
+}) {
+  if (total <= size && offset === 0) return null;
+  return (
+    <div className="pager">
+      <button type="button" className="btn btn-line" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - size))}>
+        {back}
+      </button>
+      <span className="meta">
+        {Math.min(offset + 1, total)}–{Math.min(offset + size, total)} of {total}
+      </span>
+      <button type="button" className="btn btn-line" disabled={offset + size >= total} onClick={() => onChange(offset + size)}>
+        {forward}
+      </button>
+    </div>
+  );
+}
+
 export function LoadState({ error, loading }: { error: string | null; loading: boolean }) {
   if (error)
     return (

@@ -21,6 +21,14 @@ def answer_evidence_version(match_id: str | None, player_id: str) -> str:
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
 
+def citable_versions(player_id: str) -> dict[str, object]:
+    """What a Coach page citation depends on: each match ref ("M2") with its match id and evidence version,
+    and "K" for the knowledge cards, so an answer can be re-checked against only what it cites."""
+    out: dict[str, object] = {ref: (mid, repo.analysis.evidence_version(mid, player_id)) for ref, mid in player_match_refs(player_id).items()}
+    out["K"] = default_index().evidence_version()
+    return out
+
+
 def cited_matches(player_id: str, citations: list[str]) -> dict:
     """For the [M2:F3] an answer cites: ``matches`` ("M2" -> match id) and ``citedFindings``
     ("M2:F3" -> map, round and when the match was added), so its chip can say which match and round."""

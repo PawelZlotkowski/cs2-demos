@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingState } from "@/components/LoadingState";
+import { LoadingState, StudioLoading } from "@/components/LoadingState";
 import { ModelNotice, useSystemStatus } from "@/components/SystemNotice";
 import { PillBubble } from "@/components/PillBubble";
 
@@ -489,7 +489,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const momentRounds = useMemo(
     () =>
       new Map(
-        (analysis?.moments ?? []).map((m) => [m.round, kindGlyph(m.kind) as "mistake" | "strength"]),
+        (analysis?.moments ?? []).map((m) => [m.round, kindGlyph(m.kind)]),
       ),
     [analysis],
   );
@@ -1099,14 +1099,14 @@ function StudioMatch({ matchId }: { matchId: string }) {
   const personalScore = playerRoundScore(statRows);
   const rating = matchRating(statRows);
   const goodCount = moments.filter((m) => m.kind === "good").length;
+  const lookCount = moments.filter((m) => m.kind === "review").length;
   const sbScore = personalScore
     ? { us: personalScore[0], them: personalScore[1], text: personalScore.join("–") }
     : { us: scoreParts?.[1] ?? "–", them: scoreParts?.[2] ?? "–", text: String(match?.score ?? "") };
+  // The replay opens while the review is still being written: the player is chosen, findings are not in yet
+  const analysing = !analysis && !!match && !["awaiting_player", "complete", "failed"].includes(match.status);
 
-  if (loadingMatch) return <main id="content" className="studio studio-loading">
-    <LoadingState label="Loading review moments…" /><LoadingState shape="stage" label="Loading the replay…" />
-    <LoadingState label="Loading coach analysis…" />
-  </main>;
+  if (loadingMatch) return <StudioLoading />;
   if (!match && gone) return <NotFound title="This match isn’t here" detail="It may have been deleted, or the link is wrong." />;
   if (!match || !rounds.length) {
     const failed = match?.status === "failed";
@@ -1179,7 +1179,8 @@ function StudioMatch({ matchId }: { matchId: string }) {
             className="rail-score"
             title={`HLTV 2.0-style rating from this match (1.00 is average): ${rating.kpr.toFixed(2)} kills and ${rating.dpr.toFixed(2)} deaths per round, ${Math.round(rating.adr)} damage per round, KAST ${Math.round(rating.kast)}%`}
           >
-            <b>{rating.rating.toFixed(2)}</b> rating, {goodCount} good, {moments.length - goodCount} to fix
+            <b>{rating.rating.toFixed(2)}</b> rating, {goodCount} good, {moments.length - goodCount - lookCount} to fix
+            {lookCount ? `, ${lookCount} worth a look` : null}
           </div>
         ) : null}
           <div className="rail-scroll">
@@ -2055,6 +2056,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
               focusId={analysis?.playerId ?? focus?.id ?? null}
               focusName={analysis ? analysedName : (focus?.name ?? "the player")}
               lookup={lookup}
+              analysing={analysing}
               onSeek={(t, eventId) => {
                 clock.pause();
                 seekTo(t, eventId);
@@ -2083,6 +2085,7 @@ function StudioMatch({ matchId }: { matchId: string }) {
             key={matchId}
             matchId={matchId}
             playerId={analysis?.playerId ?? null}
+            analysing={analysing}
             round={activeRound.number}
             momentId={activeMoment?.id ?? null}
             language={coachLang}

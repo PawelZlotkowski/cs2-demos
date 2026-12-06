@@ -246,7 +246,8 @@ export interface SelectedMoment {
   t0: number;
   t1: number;
   findingIds: string[];
-  kind: "mistake" | "good";
+  /** "review" = worth a look: led by a context finding, fills empty mistake slots only. */
+  kind: "mistake" | "good" | "review";
   pickedBecause: string;
   score?: number | null;
   source: "ranker" | "agent";
@@ -740,6 +741,14 @@ export interface DatasetPage {
   counts: Record<string, number>;
 }
 
+/** One page of a list that grows (match and admin lists); `total` counts every row the filters match. */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 /** Matches and Progress (R13, R17). */
 export interface MatchRow {
   id: string;
@@ -778,6 +787,8 @@ export interface ProgressZone {
   zone: string;
   deaths: number;
   examples: string[];
+  /** The round of each example, same order; missing from an older API */
+  exampleRounds?: number[];
 }
 
 export interface ProgressResponse {
@@ -880,7 +891,7 @@ export interface CitedFinding {
   when: string;
 }
 
-/** History tab row (GET /users/me/asks); `matches` and `citedFindings` only on a current Coach page row */
+/** Coach sidebar row (GET /users/me/asks); `matches` and `citedFindings` only on a current Coach page row */
 export interface MyAskItem extends AskHistoryItem {
   /** Saved against today's evidence, so its citations still point at the same findings and cards */
   current: boolean;

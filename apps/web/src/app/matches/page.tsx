@@ -14,6 +14,8 @@ import { useCoachLanguage } from "@/lib/coach/language";
 import type { MatchRow } from "@/lib/contracts";
 import { errorText } from "@/lib/format";
 
+const PAGE = 48;
+
 /**
  * Matches: the signed-in player's matches (every match on this PC with accounts off), who wrote
  * each review, re-run, rename, share and delete (A08, A12, A14; doc 29 §2.4, R13).
@@ -21,6 +23,9 @@ import { errorText } from "@/lib/format";
 export default function MatchesPage() {
   const router = useRouter();
   const [rows, setRows] = useState<MatchRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const system = useSystemStatus();
   const [attempt, setAttempt] = useState(0);
@@ -32,14 +37,15 @@ export default function MatchesPage() {
   const optionsRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [shareOn, setShareOn] = useState(false);
+  const map = filter === "All" ? undefined : filter;
 
   useEffect(() => {
     let live = true;
     setListError(false);
-    api.listMatches().then((data) => { if (live) setRows(data); })
+    api.listMatches({ map, limit: PAGE }).then((page) => { if (live) { setRows(page.items); setTotal(page.total); } })
       .catch(() => { if (live) setListError(true); });
     return () => { live = false; };
-  }, [attempt]);
+  }, [attempt, map]);
   useEffect(() => {
     api
       .features()
@@ -52,10 +58,33 @@ export default function MatchesPage() {
     if (!processingMatches) return;
     let live = true;
     const timer = window.setInterval(() => {
-      api.listMatches().then((next) => { if (live) setRows(next); }).catch(() => undefined);
+      // Matches still processing are the newest, so the first page has them
+      api.listMatches({ map, limit: PAGE }).then((page) => {
+        if (!live) return;
+        const fresh = new Map(page.items.map((r) => [r.id, r]));
+        setRows((rs) => rs?.map((r) => fresh.get(r.id) ?? r) ?? rs);
+      }).catch(() => undefined);
     }, 10000);
     return () => { live = false; window.clearInterval(timer); };
-  }, [processingMatches]);
+  }, [processingMatches, map]);
+
+  async function showMore() {
+    setMoreBusy(true);
+    setMoreError(false);
+    try {
+      const page = await api.listMatches({ map, limit: PAGE, offset: rows?.length ?? 0 });
+      // An upload in between shifts the pages by one, so skip rows already shown
+      setRows((rs) => {
+        const seen = new Set(rs?.map((r) => r.id));
+        return [...(rs ?? []), ...page.items.filter((r) => !seen.has(r.id))];
+      });
+      setTotal(page.total);
+    } catch {
+      setMoreError(true);
+    } finally {
+      setMoreBusy(false);
+    }
+  }
 
   const update = (id: string, patch: Partial<MatchRow>) =>
     setRows((rs) => rs?.map((r) => (r.id === id ? { ...r, ...patch } : r)) ?? rs);
@@ -83,14 +112,14 @@ export default function MatchesPage() {
   const reviewed = rows?.filter((m) => m.status === "complete").length ?? 0;
   const processing = rows?.filter((m) => m.status !== "complete" && m.status !== "failed").length ?? 0;
   const failed = rows?.filter((m) => m.status === "failed").length ?? 0;
-  const visible = rows?.filter((r) => filter === "All" || r.map.toLowerCase().replace(/^de_/, "") === filter.toLowerCase());
 
   return (
     <main id="content" className="main library">
       <FolderShape />
       <header className="library-heading">
         <h1>Your matches</h1>
-        {!!rows?.length && <p>{[reviewed ? `${reviewed} reviewed` : "", processing ? `${processing} in progress` : "", failed ? `${failed} failed` : ""].filter(Boolean).join(", ")}</p>}
+        {/* The counts are only exact once every match is loaded */}
+        {!!rows?.length && <p>{rows.length < total ? `${total} matches` : [reviewed ? `${reviewed} reviewed` : "", processing ? `${processing} in progress` : "", failed ? `${failed} failed` : ""].filter(Boolean).join(", ")}</p>}
         <div className="library-filter seg" role="group" aria-label="Filter matches by map">
           <PillBubble value={filter} />
           {["All", "Anubis", "Ancient"].map((map) => <button key={map} type="button" aria-pressed={filter === map}
@@ -101,12 +130,19 @@ export default function MatchesPage() {
         <p role="alert">Your match library could not be loaded.</p>
         <button type="button" className="btn btn-line" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
       </section> : !rows ? <LoadingState label="Loading matches…" shape="folder" /> : <>
-        {rows.length > 0 && !visible?.length && <p className="library-empty" role="status">No matches on {filter} yet.</p>}
+        {map && !rows.length && <p className="library-empty" role="status">No matches on {filter} yet.</p>}
         <div className="folder-grid">
-          {visible?.map((row) => <MatchFolder key={row.id} row={row} expanded={open === row.id}
+          {rows.map((row) => <MatchFolder key={row.id} row={row} expanded={open === row.id}
             onMore={() => { setConfirm(null); setOpen(row.id); }} />)}
           <UploadFolder />{rows.length > 0 && <RecurringFindings />}
         </div>
+        {rows.length < total && <div className="pager">
+          <button type="button" className="btn btn-line" disabled={moreBusy} onClick={() => void showMore()}>
+            {moreBusy ? "Loading…" : "Show more matches"}
+          </button>
+          <span className="meta">{rows.length} of {total}</span>
+          {moreError && <span role="alert" className="err">Those matches could not be loaded. Try again.</span>}
+        </div>}
       </>}
       <dialog ref={optionsRef} className="folder-dialog sheet" aria-labelledby="match-options-title"
         onClose={() => { setOpen(null); setConfirm(null); }}>
@@ -119,7 +155,7 @@ export default function MatchesPage() {
             {selected.playerId && <p>Review written by {selected.model ? modelLabel(selected.model) : "the finding templates"}.</p>}
             <MatchActions key={selected.id} row={selected} shareOn={shareOn && selected.status === "complete" && !!selected.playerId}
               onRenamed={(title) => update(selected.id, { title })}
-              onDeleted={() => { optionsRef.current?.close(); setRows((rs) => rs?.filter((r) => r.id !== selected.id) ?? rs); }} />
+              onDeleted={() => { optionsRef.current?.close(); setRows((rs) => rs?.filter((r) => r.id !== selected.id) ?? rs); setTotal((t) => t - 1); }} />
             {selected.status === "complete" && selected.playerId && <div className="rerun-controls">
               {confirm === selected.id ? <>
                 <p>Review again with {llm?.state === "off" ? "the finding templates" : served ? modelLabel(served) : "the currently configured coach"}? The earlier review will be kept.</p>

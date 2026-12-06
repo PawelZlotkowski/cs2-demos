@@ -11,11 +11,13 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse, StreamingResponse
 
+from app.api.docs import media
 from app.auth import steam
 from app.auth.deps import SESSION_COOKIE, LOCAL_USER, audit, client_ip, current_user, resolve_user
 from app.auth.passwords import hash_password, password_problem, verify_password
 from app.auth.store import users
 from app.core.config import settings
+from app.models.account import SessionRow
 from app.models.contracts import (
     AuthState,
     DeleteAccountRequest,
@@ -27,7 +29,8 @@ from app.models.contracts import (
     UserSettings,
 )
 
-router = APIRouter()
+router = APIRouter(tags=["Auth"])
+me_router = APIRouter(tags=["Account"])
 
 MAX_FAILURES = 5  # per username in 15 minutes
 
@@ -103,7 +106,7 @@ def auth_me(request: Request) -> AuthState:
     )
 
 
-@router.post("/auth/register", response_model=AuthState)
+@router.post("/auth/register", response_model=AuthState, status_code=201)
 def register(body: RegisterRequest, request: Request, response: Response) -> AuthState:
     _require_auth_on()
     if users().user_by_username(body.username):
@@ -155,7 +158,7 @@ def logout(request: Request) -> Response:
     return response
 
 
-@router.post("/auth/reset", response_model=AuthState)
+@router.post("/auth/password-reset", response_model=AuthState)
 def reset_password(body: ResetPasswordRequest, request: Request, response: Response) -> AuthState:
     """Set a new password with a one-time code from the admin panel."""
     _require_auth_on()
@@ -189,7 +192,7 @@ def _safe_next(path: str | None) -> str:
     return path if path and path.startswith("/") and not path.startswith("//") else "/"
 
 
-@router.get("/auth/steam/start")
+@router.get("/auth/steam/start", status_code=303, response_class=RedirectResponse, response_description="Redirect to Steam.")
 def steam_start(request: Request, next: str = "/", invite: str | None = None, link: bool = False) -> RedirectResponse:
     _require_auth_on()
     link_user = None
@@ -205,7 +208,7 @@ def _signin_error(message: str) -> RedirectResponse:
     return RedirectResponse(f"/signin?error={quote(message)}", status_code=303)
 
 
-@router.get("/auth/steam/callback")
+@router.get("/auth/steam/callback", status_code=303, response_class=RedirectResponse, response_description="Redirect back into the app.")
 def steam_callback(request: Request) -> RedirectResponse:
     _require_auth_on()
     try:
@@ -243,7 +246,7 @@ def steam_callback(request: Request) -> RedirectResponse:
     return response
 
 
-@router.post("/users/me/steam/unlink", response_model=UserOut)
+@me_router.delete("/users/me/steam", response_model=UserOut)
 def steam_unlink(request: Request, user: dict = Depends(current_user)) -> UserOut:
     _require_auth_on()
     if not user["password_hash"]:
@@ -256,12 +259,12 @@ def steam_unlink(request: Request, user: dict = Depends(current_user)) -> UserOu
 # --- the account ---
 
 
-@router.get("/users/me", response_model=UserOut)
+@me_router.get("/users/me", response_model=UserOut)
 def get_me(user: dict = Depends(current_user)) -> UserOut:
     return user_out(user)
 
 
-@router.patch("/users/me", response_model=UserOut)
+@me_router.patch("/users/me", response_model=UserOut)
 def patch_me(body: ProfileUpdate, request: Request, user: dict = Depends(current_user)) -> UserOut:
     _require_auth_on()
     changes: dict[str, Any] = {}
@@ -289,7 +292,7 @@ def patch_me(body: ProfileUpdate, request: Request, user: dict = Depends(current
     return user_out(updated or user)
 
 
-@router.post("/users/me/consent", response_model=UserOut)
+@me_router.post("/users/me/consent", response_model=UserOut)
 def consent(request: Request, user: dict = Depends(current_user)) -> UserOut:
     _require_auth_on()
     from app.auth.store import iso
@@ -299,13 +302,13 @@ def consent(request: Request, user: dict = Depends(current_user)) -> UserOut:
     return user_out(updated or user)
 
 
-@router.get("/users/me/settings", response_model=UserSettings)
+@me_router.get("/users/me/settings", response_model=UserSettings)
 def get_settings(user: dict = Depends(current_user)) -> UserSettings:
     stored = users().user_settings(user["id"])
     return UserSettings.model_validate({**stored, "saved": bool(stored)})
 
 
-@router.put("/users/me/settings", response_model=UserSettings)
+@me_router.put("/users/me/settings", response_model=UserSettings)
 def put_settings(body: UserSettings, user: dict = Depends(current_user)) -> UserSettings:
     users().save_user_settings(user["id"], body.model_dump(by_alias=True, exclude={"saved"}))
     return body.model_copy(update={"saved": True})
@@ -317,13 +320,13 @@ def user_language(user: dict[str, Any] | None) -> str:
     return users().user_settings(user["id"]).get("language") or "en"
 
 
-@router.get("/users/me/sessions")
+@me_router.get("/users/me/sessions", response_model=list[SessionRow])
 def my_sessions(request: Request, user: dict = Depends(current_user)) -> list[dict[str, Any]]:
     current = getattr(request.state, "session_id", None)
     return [{**s, "current": s["id"] == current} for s in users().sessions(user["id"])]
 
 
-@router.delete("/users/me/sessions/{session_id}", status_code=204)
+@me_router.delete("/users/me/sessions/{session_id}", status_code=204)
 def end_session(session_id: str, request: Request, user: dict = Depends(current_user)) -> Response:
     if not users().delete_session(session_id, user["id"]):
         raise HTTPException(status_code=404, detail="Session not found.")
@@ -331,7 +334,7 @@ def end_session(session_id: str, request: Request, user: dict = Depends(current_
     return Response(status_code=204)
 
 
-@router.get("/users/me/export")
+@me_router.get("/users/me/export", **media("application/zip", "Everything stored about the user, as JSON files in a ZIP."))
 def export_me(request: Request, user: dict = Depends(current_user)) -> StreamingResponse:
     """Everything stored about the account as JSON files in a zip (no demos or clips)."""
     from app.repositories.extras import extras
@@ -376,7 +379,7 @@ def export_me(request: Request, user: dict = Depends(current_user)) -> Streaming
     )
 
 
-@router.delete("/users/me", status_code=204)
+@me_router.delete("/users/me", status_code=204)
 def delete_me(body: DeleteAccountRequest, request: Request, user: dict = Depends(current_user)) -> Response:
     _require_auth_on()
     expected = user["username"] or "DELETE"

@@ -155,7 +155,7 @@ def test_selection_stores_agent_moments(analysed, tmp_path, tools):
     assert req["thinking"] is True and req["response_format"]["type"] == "json_schema"
     assert "id | kind | detector" in req["messages"][1]["content"]
     t = traces(tmp_path)[0]
-    assert t["job"] == "select_moments" and t["source"] == "agent" and t["promptVersion"] == "select_moments.v3"
+    assert t["job"] == "select_moments" and t["source"] == "agent" and t["promptVersion"] == "select_moments.v4"
     assert t["attempts"][0]["reasoningChars"] == len("weighing")
 
 

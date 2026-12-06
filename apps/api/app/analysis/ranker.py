@@ -11,6 +11,9 @@ until that agent exists.
    earlier pick led by the same detector; no two picks within
    ``MIN_GAP_S`` in the same round; reserve slots so at least ``MIN_EACH``
    mistakes and ``MIN_EACH`` good plays are picked when they exist.
+4. Mistake slots left empty go to ``review`` ("worth a look") moments: a
+   group led by a context finding with no mistake or good finding in it.
+   They never take more than those empty slots (owner, 1 Dec 2026).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ MAX_GROUP_SPAN_S = 20.0  # With lead/tail padding, stays below the 30 s agent li
 MIN_GAP_S = 10.0
 DIVERSITY = 0.7
 MAX_SAME = 2  # at most two moments of one type while other types are left
+LEAD_KIND = {"mistake": "mistake", "good": "good", "review": "context"}  # moment kind -> kind of its lead finding
 
 
 def moment_type(f: Finding) -> str:
@@ -52,7 +56,7 @@ class _Candidate:
 
     @property
     def lead(self) -> Finding:
-        return max((f for f in self.findings if f.kind == self.kind), key=lambda f: f.severity)
+        return max((f for f in self.findings if f.kind == LEAD_KIND[self.kind]), key=lambda f: f.severity)
 
     @property
     def t_mid(self) -> float:
@@ -78,8 +82,9 @@ def _candidates(findings: list[Finding]) -> list[_Candidate]:
             else:
                 groups.append([f])
         for g in groups:
-            for kind in ("mistake", "good"):
-                leaders = [f for f in g if f.kind == kind]
+            kinds = ("mistake", "good") if any(f.kind in ("mistake", "good") for f in g) else ("review",)
+            for kind in kinds:
+                leaders = [f for f in g if f.kind == LEAD_KIND[kind]]
                 if not leaders:
                     continue
                 score = max(f.severity for f in leaders) + 0.05 * (len(g) - 1)
@@ -123,7 +128,11 @@ def rank_moments(findings: list[Finding], target: int = TARGET) -> list[Selected
         for _ in range(MIN_EACH):
             if not pick_best([c for c in cands if c.kind == kind]):
                 break
-    while len(picked) < target and pick_best(cands):
+    for _ in range(MIN_EACH - sum(c.kind == "mistake" for c in picked)):
+        if not pick_best([c for c in cands if c.kind == "review"]):
+            break
+    proven = [c for c in cands if c.kind != "review"]
+    while len(picked) < target and pick_best(proven):
         pass
 
     picked.sort(key=lambda c: (c.round, c.t_mid))

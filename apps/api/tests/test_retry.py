@@ -26,7 +26,7 @@ def client(tmp_path, monkeypatch):
         (tmp_path / d).mkdir()
     queued: list[str] = []
     monkeypatch.setattr(pipeline, "enqueue", queued.append)  # the test drives processing itself
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://testserver/v1")
     c.queued = queued
     c.created = []
     yield c
@@ -35,8 +35,8 @@ def client(tmp_path, monkeypatch):
 
 
 def _failed_match(client: TestClient) -> str:
-    r = client.post("/matches/upload", files={"file": ("bad.dem.zst", io.BytesIO(CORRUPT_ZST), "application/octet-stream")})
-    assert r.status_code == 200, r.text
+    r = client.post("/matches", files={"file": ("bad.dem.zst", io.BytesIO(CORRUPT_ZST), "application/octet-stream")})
+    assert r.status_code == 202, r.text
     match_id = r.json()["id"]
     client.created.append(match_id)
     pipeline.process(match_id)
@@ -54,7 +54,7 @@ def test_retry_restarts_a_failed_match_and_keeps_setup(client: TestClient):
     work_dem.write_bytes(b"partial")
 
     r = client.post(f"/matches/{match_id}/retry")
-    assert r.status_code == 200, r.text
+    assert r.status_code == 202, r.text
     body = r.json()
     assert body["status"] == "uploaded"
     assert body["error"] is None

@@ -142,7 +142,7 @@ Pydantic in `contracts.py`, mirrored in `apps/web/src/lib/contracts/` (also `Coa
 
 ### Migration note (doc 29: R04, R07–R18, 27 Sep 2026)
 
-All in `contracts.py` and mirrored in `apps/web/src/lib/contracts/`; routes in `apps/api/app/api/roadmap.py`.
+All in `contracts.py` and mirrored in `apps/web/src/lib/contracts/`; routes in `apps/api/app/api/v1/` (one module per docs group since 1 Dec 2026; they were in `roadmap.py`).
 
 - **Studio:** `Bookmark` (`id` = `b<n>`, `round`, `t`, `note`, `createdAt`) via `GET`/`POST /matches/{id}/bookmarks` and `DELETE …/bookmarks/{bid}`; `POST /matches/{id}/players/{pid}/bookmarks/{bid}/explain` returns a `MomentExplanation` whose `target` is the window `w<round>:<t0>-<t1>` (6 s before the note to 4 s after). `GoodExamples` (`zone`, `items` of `GoodExample`: `id` = `M2:F7`, `matchId`, `findingId`, `round`, `t`, `zone`, `summary`, `sameMatch`) from `GET …/findings/{fid}/done-well`. `GET …/clips/{cid}.mp4?download=1` names the file after map, player, round, what happened and time.
 - **Coach page:** `PracticePlan` (`playerId`, `lang`, `text`, `citations`, `source`, `matches`, `items`, `createdAt`) of `PlanItem` (`detector`, `label`, `matchesWith`, `matchesTotal`, `per10Recent`, `per10Before`, `example`, `drillId`, `drillTitle`, `drillText`, `done`, `doneAt`): `GET`/`POST /players/{pid}/plan?lang=`, `PUT /players/{pid}/plan/{detector}` (`{done}`). `KnowledgeRow` (passage fields plus `zones`, `cited`, `flags`) from `GET /knowledge?map=&zone=&q=`; `MapZone` (`name`, `polygons` in radar pixels) from `GET /maps/{map}/zones`; `POST /knowledge/{id}/flag` (`{note}`); `POST /knowledge/notes` (`KnowledgeNoteRequest`, Lab only).
@@ -153,6 +153,11 @@ All in `contracts.py` and mirrored in `apps/web/src/lib/contracts/`; routes in `
 
 - **`Finding.span`** (optional `[start, end]` in round clock seconds, `null` = the instant `t`): a play that lasts. `good_plays` sets it for trade kills (teammate death → trade kill), multi-kills (first → last kill) and clutches with kills (clutch start → last clutch kill). The ranker, the agent-pick verifier and the labeller widen clip windows so the whole span is shown. Old stored findings have no span and read as before.
 - **Recordings may run past the round end:** Studio moment clips and labeller footage may extend up to 3 s after the round-end tick (never on the final round), so a round-ending kill has its aftermath. `MomentClip.t1` and footage `end` can therefore exceed the round's `durationSec`; the radar stays clamped to the round. See [the notes-to-coach plan](../coach/NOTES-TO-COACH-PLAN-2026-11-24.md) step 2.
+
+### API versioning (1 Dec 2026)
+
+- **Every Studio route is under `/v1`** (`app/api/v1/PREFIX`); `/` and `/health` stay at the root for probes. The web never writes the version: the browser calls `/api/...` and the Next rewrite sends it to `/v1/...`; server-side rendering and the upload proxy add `/v1` themselves. `apps/api/openapi.json` is the reviewed snapshot of the whole API, and `tests/test_openapi.py` fails when it drifts. Paths in the notes above are as they were written; the [audit plan](../planning/API-AUDIT-PLAN-2026-12-01.md) has the rename table (for example `POST /matches/upload` is `POST /v1/matches`, `/lab/labels/{mid}/{pid}` is `/v1/lab/matches/{mid}/players/{pid}/labels`, `ask-history` is `asks`).
+- **Changing the API:** a change that keeps every existing field, path and status code (a new optional field, a new route) stays in `v1`. Anything else (removing or renaming a field, path or parameter; changing a type, a status code or what a value means) is breaking: add the new route in a `/v2` router, keep the `v1` route working and mark it `deprecated=True` (it shows struck through in `/docs`), move the web to `v2`, then remove the `v1` route once nothing calls it. Update the Pydantic model first, then the TypeScript mirror, then regenerate the snapshot.
 
 According to project history, `cs2coach` detectors emit evidence-linked findings with IDs such as `F12` in `report.json`. Their exact schema is **unknown** (not inspected). Minimum needs of this UI:
 

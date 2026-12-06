@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Icon } from "@/components/Icon";
 import type { ReplayPlayer } from "@/lib/contracts";
 
 export type PickerPlayer = ReplayPlayer & { kills?: number; deaths?: number };
@@ -63,8 +64,7 @@ export function PlayerPicker({ players, busyId, selectedId, onPick }: Props) {
               <strong>{p.name}</strong>
               {p.kills !== undefined && <span className="player-kd" title="Kills / deaths">{p.kills} / {p.deaths}</span>}
               {selectedId === p.id ? <span className="player-check" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"
-                  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 8.3l2.3 2.3 4.7-5.2" /></svg>
+                <Icon name="check" />
               </span> :
                 !selectedId && lastId === p.id ? <small>Last picked</small> : null}
             </button>

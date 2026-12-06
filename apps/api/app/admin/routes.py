@@ -7,25 +7,50 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import Field
 
 from app.admin import services
-from app.auth.deps import audit, current_user
+from app.api.docs import media
+from app.auth.deps import audit, current_user, require_admin
 from app.auth.routes import user_out
 from app.auth.store import users
 from app.core.config import settings
-from app.models.contracts import CamelModel, MatchStatus
+from app.models.admin import (
+    AdminJobs,
+    AdminMatch,
+    AdminOverview,
+    AdminSettings,
+    AdminUser,
+    CleanupResult,
+    Invite,
+    KnowledgeAdmin,
+    MatchOwner,
+    ModelStats,
+    NewApiToken,
+    NewInvite,
+    RebuildResult,
+    ReprocessResult,
+    ResetCode,
+    RestoreResult,
+    SecurityInfo,
+    SettingValue,
+    SignOutResult,
+    StorageInfo,
+    StudySummary,
+)
+from app.models.admin import AuditItem
+from app.models.contracts import CamelModel, MatchStatus, Page, UserOut
 from app.services.gpu import gpu
 
-router = APIRouter(prefix="/admin")
+router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(require_admin)])
 
 
 # --- overview ---
 
 
-@router.get("/overview")
+@router.get("/overview", response_model=AdminOverview)
 async def overview() -> dict[str, Any]:
     from app.repositories.matches import repo
     from app.services.system import system_status
@@ -63,14 +88,15 @@ class UserPatch(CamelModel):
     display_name: str | None = Field(None, alias="displayName", min_length=1, max_length=40)
 
 
-@router.get("/users")
-def list_users() -> list[dict[str, Any]]:
+@router.get("/users", response_model=Page[AdminUser])
+def list_users(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)) -> dict[str, Any]:
     from app.repositories.matches import repo
 
     store = users()
     ids = [m for m in repo.list_ids() if not (repo.get(m) or {}).get("is_sample")]
+    everyone = store.users()
     out = []
-    for u in store.users():
+    for u in everyone[offset : offset + limit]:  # sizes and sessions only for the page shown
         owned = store.owned_match_ids(u["id"], ids)
         out.append(
             {
@@ -80,7 +106,7 @@ def list_users() -> list[dict[str, Any]]:
                 "sessions": len(store.sessions(u["id"])),
             }
         )
-    return out
+    return {"items": out, "total": len(everyone), "limit": limit, "offset": offset}
 
 
 def _user_or_404(user_id: str) -> dict[str, Any]:
@@ -95,7 +121,7 @@ def _keep_an_admin(user: dict[str, Any], losing: bool) -> None:
         raise HTTPException(status_code=400, detail="That is the only admin. Make someone else admin first.")
 
 
-@router.patch("/users/{user_id}")
+@router.patch("/users/{user_id}", response_model=UserOut)
 def patch_user(user_id: str, body: UserPatch, request: Request) -> dict[str, Any]:
     from app.auth.store import iso
 
@@ -116,7 +142,7 @@ def patch_user(user_id: str, body: UserPatch, request: Request) -> dict[str, Any
     return user_out(updated or user).model_dump(by_alias=True)
 
 
-@router.post("/users/{user_id}/signout")
+@router.delete("/users/{user_id}/sessions", response_model=SignOutResult)
 def signout_user(user_id: str, request: Request) -> dict[str, int]:
     _user_or_404(user_id)
     n = users().delete_sessions_of(user_id)
@@ -124,7 +150,7 @@ def signout_user(user_id: str, request: Request) -> dict[str, int]:
     return {"ended": n}
 
 
-@router.post("/users/{user_id}/reset")
+@router.post("/users/{user_id}/reset-code", response_model=ResetCode, status_code=201)
 def reset_code(user_id: str, request: Request) -> dict[str, str]:
     """A one-time code (24 hours) the user types on the sign-in page to set a new password."""
     user = _user_or_404(user_id)
@@ -152,13 +178,13 @@ class InviteRequest(CamelModel):
     days: int | None = Field(14, ge=1, le=365)
 
 
-@router.get("/invites")
+@router.get("/invites", response_model=list[Invite])
 def list_invites() -> list[dict[str, Any]]:
     names = {u["id"]: u["display_name"] for u in users().users()}
     return [{**i, "usedByName": names.get(i["usedBy"])} for i in users().invites()]
 
 
-@router.post("/invites")
+@router.post("/invites", response_model=list[NewInvite], status_code=201)
 def create_invites(body: InviteRequest, request: Request) -> list[dict[str, Any]]:
     """Codes are shown once; only a hint is kept."""
     uid = current_user(request)["id"]
@@ -185,12 +211,16 @@ class OwnerRequest(CamelModel):
     owner_id: str = Field(alias="ownerId")
 
 
-@router.get("/matches")
-def list_matches() -> list[dict[str, Any]]:
-    return services.admin_matches()
+@router.get("/matches", response_model=Page[AdminMatch])
+def admin_list_matches(
+    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), owner: str | None = Query(None, description="Only this user's matches.")
+) -> dict[str, Any]:
+    # shortcut: sizes every match, then slices; page in services.admin_matches once there are thousands
+    rows = [m for m in services.admin_matches() if not owner or m["ownerId"] == owner]
+    return {"items": rows[offset : offset + limit], "total": len(rows), "limit": limit, "offset": offset}
 
 
-@router.put("/matches/{match_id}/owner")
+@router.put("/matches/{match_id}/owner", response_model=MatchOwner)
 def set_owner(match_id: str, body: OwnerRequest, request: Request) -> dict[str, str]:
     from app.repositories.matches import repo
 
@@ -203,7 +233,7 @@ def set_owner(match_id: str, body: OwnerRequest, request: Request) -> dict[str, 
 
 
 @router.delete("/matches/{match_id}", status_code=204)
-def delete_match(match_id: str, request: Request) -> Response:
+def admin_delete_match(match_id: str, request: Request) -> Response:
     from app.repositories.matches import repo
 
     if (repo.get(match_id) or {}).get("status") in services.PROCESSING:
@@ -214,7 +244,7 @@ def delete_match(match_id: str, request: Request) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/matches/{match_id}/reprocess")
+@router.post("/matches/{match_id}/reprocess", response_model=ReprocessResult, status_code=202)
 def reprocess(match_id: str, request: Request) -> dict[str, str]:
     """Parse a failed upload again from the start."""
     from app.processing.pipeline import pipeline
@@ -234,7 +264,7 @@ def reprocess(match_id: str, request: Request) -> dict[str, str]:
 # --- jobs ---
 
 
-@router.get("/jobs")
+@router.get("/jobs", response_model=AdminJobs)
 def list_jobs() -> dict[str, Any]:
     return services.jobs()
 
@@ -264,7 +294,7 @@ def retry_clip(clip_id: str, request: Request) -> Response:
 # --- model, settings ---
 
 
-@router.get("/model")
+@router.get("/model", response_model=ModelStats)
 async def model() -> dict[str, Any]:
     from app.services.system import system_status
 
@@ -278,8 +308,8 @@ async def model() -> dict[str, Any]:
     }
 
 
-@router.get("/settings")
-def get_settings() -> dict[str, Any]:
+@router.get("/settings", response_model=AdminSettings)
+def admin_get_settings() -> dict[str, Any]:
     return services.list_settings()
 
 
@@ -287,7 +317,7 @@ class SettingRequest(CamelModel):
     value: Any = None
 
 
-@router.put("/settings/{key}")
+@router.put("/settings/{key}", response_model=SettingValue)
 def put_setting(key: str, body: SettingRequest, request: Request) -> dict[str, Any]:
     try:
         value = services.set_setting(key, body.value, current_user(request)["id"])
@@ -297,7 +327,7 @@ def put_setting(key: str, body: SettingRequest, request: Request) -> dict[str, A
     return {"key": key, "value": services._jsonable(value)}
 
 
-@router.delete("/settings/{key}")
+@router.delete("/settings/{key}", response_model=SettingValue)
 def reset_setting(key: str, request: Request) -> dict[str, Any]:
     try:
         value = services.reset_setting(key)
@@ -315,7 +345,7 @@ class NoteEdit(CamelModel):
     text: str = Field(min_length=20, max_length=3000)
 
 
-@router.get("/knowledge")
+@router.get("/knowledge", response_model=KnowledgeAdmin)
 def knowledge_admin() -> dict[str, Any]:
     from app.repositories.extras import extras
     from app.services.knowledge import list_knowledge, own_notes
@@ -359,7 +389,7 @@ def resolve_flag(flag_id: int, request: Request) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/knowledge/rebuild")
+@router.post("/knowledge/rebuild", response_model=RebuildResult)
 def rebuild(request: Request) -> dict[str, int]:
     from app.services.knowledge import rebuild_index
 
@@ -371,12 +401,12 @@ def rebuild(request: Request) -> dict[str, int]:
 # --- study ---
 
 
-@router.get("/study")
+@router.get("/study", response_model=StudySummary)
 def study() -> dict[str, Any]:
     return services.study_summary()
 
 
-@router.get("/study/export.csv")
+@router.get("/study/export.csv", **media("text/csv", "One row per round, pseudonymous."))
 def study_export(request: Request) -> PlainTextResponse:
     audit(request, "admin.study_export")
     return PlainTextResponse(
@@ -395,26 +425,26 @@ class CleanupRequest(CamelModel):
     failed: bool = False
 
 
-@router.get("/storage")
+@router.get("/storage", response_model=StorageInfo)
 def storage() -> dict[str, Any]:
     return services.storage()
 
 
-@router.post("/storage/cleanup")
+@router.post("/storage/cleanup", response_model=CleanupResult)
 def cleanup(body: CleanupRequest, request: Request) -> dict[str, Any]:
     result = services.cleanup(work=body.work, traces_days=body.traces_older_than_days, failed=body.failed)
     audit(request, "admin.cleanup", None, result)
     return result
 
 
-@router.get("/backup")
+@router.get("/backup", **media("application/zip", "Labels, notes and settings as a ZIP."))
 def backup(request: Request) -> Response:
     data, name = services.backup_zip()
     audit(request, "admin.backup", None, {"bytes": len(data)})
     return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-@router.post("/restore")
+@router.post("/backup/restore", response_model=RestoreResult)
 async def restore(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     raw = await file.read(200 * 1024 * 1024 + 1)
     if len(raw) > 200 * 1024 * 1024:
@@ -435,7 +465,7 @@ class TokenRequest(CamelModel):
     scope: Literal["read", "write"] = "read"
 
 
-@router.get("/security")
+@router.get("/security", response_model=SecurityInfo)
 def security() -> dict[str, Any]:
     store = users()
     names = {u["id"]: u["display_name"] for u in store.users()}
@@ -445,14 +475,14 @@ def security() -> dict[str, Any]:
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def end_session(session_id: str, request: Request) -> Response:
+def admin_end_session(session_id: str, request: Request) -> Response:
     if not users().delete_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found.")
     audit(request, "admin.session_end", session_id)
     return Response(status_code=204)
 
 
-@router.post("/tokens")
+@router.post("/tokens", status_code=201, response_model=NewApiToken)
 def create_token(body: TokenRequest, request: Request) -> dict[str, Any]:
     """A token for another app (an MCP client, a script). Shown once."""
     token, row = users().create_token(current_user(request)["id"], body.name.strip(), body.scope)
@@ -471,12 +501,12 @@ def revoke_token(token_id: str, request: Request) -> Response:
 # --- audit log ---
 
 
-@router.get("/audit")
+@router.get("/audit", response_model=Page[AuditItem])
 def audit_log(
     action: str | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
     total, rows = users().audit_rows(action=action, limit=limit, offset=offset)
-    return {"total": total, "items": rows}
+    return {"items": rows, "total": total, "limit": limit, "offset": offset}
 

@@ -50,7 +50,7 @@ def test_no_player_route_for_a_signed_in_user_without_matches(people, monkeypatc
             seen.append(player_id)
             return AskOutcome("Trade your entry [K1].", ["K1"], "agent")
 
-    monkeypatch.setattr("app.api.routes.pipeline_module.coach_jobs", lambda repo: Jobs())
+    monkeypatch.setattr("app.processing.pipeline.coach_jobs", lambda repo: Jobs())
     r = bob.post("/coach/ask", json={"question": "How do I entry on Ancient?"})
     assert r.status_code == 200 and "event: answer" in r.text and '"messageId": null' in r.text
     assert seen == [None]
@@ -66,10 +66,10 @@ def test_cited_findings_carry_map_and_round(people, monkeypatch):
         async def ask_across(self, *args, **kwargs):
             return AskOutcome(f"You die early here [{token}].", [token], "agent")
 
-    monkeypatch.setattr("app.api.routes.pipeline_module.coach_jobs", lambda repo: Jobs())
+    monkeypatch.setattr("app.processing.pipeline.coach_jobs", lambda repo: Jobs())
     text = alice.post(f"/players/{pid}/ask", json={"question": "Where do I die?"}).text
     assert f'"citedFindings": {{"{token}": {{"map": ' in text and f'"round": {finding.round}' in text
-    [row] = alice.get(f"/players/{pid}/ask-history").json()
+    [row] = alice.get(f"/players/{pid}/asks").json()
     assert row["matches"] == {"M1": mid}
     cited = row["citedFindings"][token]
     assert cited["round"] == finding.round

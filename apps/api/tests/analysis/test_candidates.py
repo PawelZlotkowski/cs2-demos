@@ -31,8 +31,29 @@ def test_death_without_a_mistake_finding_is_a_candidate_with_its_mechanics():
     assert "No detector flags this death" in to_finding(d, "F1").summary
 
 
+def test_death_evidence_says_who_moved_who_was_near_and_what_the_player_held():
+    spot = w("A site")
+    rd = _death_round(earlier=[kill(18.0, "t1", "ct2")])
+    win = rd.kill_windows[0]
+    win.tracks["t1"]["x"] = [float(i) for i in range(193)]  # 192 units in the window
+    win.tracks["ct1"]["vx"] = [100.0] * 193
+    win.at_kill = {"t1": {"inventory": ["AK-47", "C4 Explosive"]}}
+    rd.frames = frames({"t1": spot, "t2": offset(spot, 12), "t3": offset(spot, 30)})
+    e = candidates.death_mechanics(match(rd), rd, rd.kills[-1])
+    assert (e["killerSpeedUps"], e["moved3sM"], e["nearestTeammateM"]) == (100, 4.9, 12.0)
+    assert (e["sinceOwnKillS"], e["carryingBomb"], e["traded"]) == (2.0, True, False)
+    rd.kills.append(kill(21.0, "t2", "ct1"))
+    assert candidates.death_mechanics(match(rd), rd, rd.kills[-2])["traded"] is True
+    plain = _death_round()
+    assert "sinceOwnKillS" not in candidates.death_mechanics(match(plain), plain, plain.kills[-1])
+
+
 def test_flagged_or_hopeless_deaths_are_not_candidates():
-    assert candidates.detect(match(_death_round()), 2, "t1", [_draft("mistake", t=20.6)]) == []
+    flag = _draft("mistake", t=20.6)
+    flag.evidence = {"speedUps": 1}
+    assert candidates.detect(match(_death_round()), 2, "t1", [flag]) == []
+    # The flag carries the death's numbers so the label queue can still pick it; its own numbers win
+    assert (flag.evidence["killerSpeedUps"], flag.evidence["traded"], flag.evidence["speedUps"]) == (0, False, 1)
     # Last alive against five: the owner's rule says this death is not the player's mistake
     alone = _death_round(earlier=[kill(5.0 + i, "ct2", p) for i, p in enumerate(["t2", "t3", "t4", "t5"])])
     assert candidates.detect(match(alone), 2, "t1", []) == []
@@ -42,6 +63,7 @@ def test_death_without_a_window_is_still_a_candidate():
     rd = round_(kills=[kill(20.0, "ct1", "t1", vpos=w("A site"))])
     d = candidates.detect(match(rd), 2, "t1", [])[0]
     assert "aimOffset1sDeg" not in d.evidence and "?" in to_finding(d, "F1").summary
+    assert "carryingBomb" not in d.evidence and "nearestTeammateM" not in d.evidence
 
 
 def _revenge(distance, response_t):

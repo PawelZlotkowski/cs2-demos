@@ -34,7 +34,7 @@ def client(tmp_path, monkeypatch):
     repo.upload_dir.mkdir(parents=True, exist_ok=True)
     repo.matches_dir.mkdir(parents=True, exist_ok=True)
     (tmp_path / "work").mkdir(parents=True, exist_ok=True)
-    return TestClient(app)
+    return TestClient(app, base_url="http://testserver/v1")
 
 
 def _seed_fake_match(match_id: str = "match-clipstest01") -> dict:
@@ -121,7 +121,7 @@ def _seed_fake_match(match_id: str = "match-clipstest01") -> dict:
 
 
 def test_public_clip_url():
-    assert public_clip_url("match-abc", "r3") == "/matches/match-abc/clips/r3.mp4"
+    assert public_clip_url("match-abc", "r3") == "/matches/match-abc/rounds/r3/clip.mp4"
 
 
 def test_round_video_uses_selected_player_and_never_relabels_old_pov(client):
@@ -149,19 +149,19 @@ def test_stub_worker_writes_clips_and_status(client: TestClient):
     assert man["total"] == 2
     assert man["done"] == 2
     assert all(c["status"] == "ready" for c in man["clips"])
-    assert man["clips"][0]["url"] == f"/matches/{mid}/clips/r1.mp4"
+    assert man["clips"][0]["url"] == f"/matches/{mid}/rounds/r1/clip.mp4"
     assert man["focusSteamid"] == "76561198000000001"
 
     path = clip_file(mid, "r1")
     assert path.exists() and path.stat().st_size > 0
 
-    r = client.get(f"/matches/{mid}/clips/r1.mp4")
+    r = client.get(f"/matches/{mid}/rounds/r1/clip.mp4")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("video/mp4")
     assert len(r.content) > 0
 
     r2 = client.get(
-        f"/matches/{mid}/clips/r1.mp4",
+        f"/matches/{mid}/rounds/r1/clip.mp4",
         headers={"Range": "bytes=0-3"},
     )
     assert r2.status_code in (200, 206)
@@ -202,7 +202,7 @@ def test_round_id_cannot_reach_another_match(client: TestClient):
     VideoWorker(repo).process("match-victim")
     clip = "..%5C..%5Cmatch-victim%5Cclips%5Cr1"
     replay = "..%5C..%5Cmatch-victim%5Crounds%5Cr1"
-    assert client.get(f"/matches/match-own/clips/{clip}.mp4").status_code == 404
+    assert client.get(f"/matches/match-own/rounds/{clip}/clip.mp4").status_code == 404
     assert client.get(f"/matches/match-own/rounds/{replay}/replay").status_code == 404
     assert repo.get_round_replay("match-own", "../../match-victim/rounds/r1") is None
     with pytest.raises(ValueError):

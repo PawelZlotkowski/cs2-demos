@@ -98,7 +98,7 @@ def clip_file(match_id: str, round_id: str, repository: MatchRepository | None =
 
 
 def public_clip_url(match_id: str, round_id: str) -> str:
-    return f"/matches/{match_id}/clips/{round_id}.mp4"
+    return f"/matches/{match_id}/rounds/{round_id}/clip.mp4"
 
 
 def choose_focus_steamid(record: dict[str, Any]) -> str | None:

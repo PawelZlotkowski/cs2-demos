@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingState } from "@/components/LoadingState";
+import { LoadingState, StudioLoading } from "@/components/LoadingState";
 import { PillBubble } from "@/components/PillBubble";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -275,10 +275,7 @@ function SharedStudio({ token }: { token: string }) {
     <p role="alert">{error} Check the link with the person who shared it.</p>
     <button type="button" className="btn btn-line" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
   </section></main>;
-  if (!data) return <main id="content" className="studio studio-loading">
-    <LoadingState label="Loading review moments…" /><LoadingState shape="stage" label="Loading the replay…" />
-    <LoadingState label="Loading coach analysis…" />
-  </main>;
+  if (!data) return <StudioLoading />;
 
   const score = playerRoundScore(stats);
   const scoreParts = String(data.score ?? "").match(/(\d+)\s*[–-]\s*(\d+)/);

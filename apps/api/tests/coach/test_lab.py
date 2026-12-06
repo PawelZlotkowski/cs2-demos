@@ -19,7 +19,7 @@ from app.processing import pipeline as pipe_mod
 from app.repositories.matches import repo
 from app.services import dataset, labels, system
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://testserver/v1")
 
 
 def models_response(*ids: str):

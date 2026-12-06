@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -74,23 +75,52 @@ class ParsedDemo:
 
 
 def inspect_demo_roster(dem_path: str) -> tuple[str, list[dict[str, str]]]:
-    """Read the header and player info without extracting events or replay ticks."""
+    """Read the header, player info and each player's starting side, without replay ticks."""
     try:
         parser = DemoParser(dem_path)
         header = dict(parser.parse_header())
+        started = _starting_sides(parser)
         roster = {}
         for _, row in parser.parse_player_info().iterrows():
             if pd.isna(row.get("steamid")) or int(row["steamid"]) <= 0:
                 continue
             pid = str(int(row["steamid"]))
-            roster[pid] = {"id": pid, "name": str(row["name"]), "team": "CT" if row.get("team_number") == 3 else "T"}
+            # player_info holds the side at the end of the demo, after the half-time swap
+            team = started.get(pid, row.get("team_number"))
+            roster[pid] = {"id": pid, "name": str(row["name"]), "team": "CT" if team == 3 else "T"}
         if not roster:
             raise ParseError("No selectable players were found in this demo.")
         return str(header.get("map_name") or "unknown"), list(roster.values())
-    except ParseError:
+    except (ParseError, KeyboardInterrupt, SystemExit):
         raise
-    except Exception as exc:
+    except BaseException as exc:  # demoparser2's Rust panics are pyo3 PanicException, a BaseException
         raise ParseError("Could not read this demo's player list. Try another recording.") from exc
+
+
+def _starting_sides(parser: DemoParser) -> dict[str, int]:
+    """team_num per steamid at the start of round 1, found the way the full parse finds it.
+
+    A player missing then (reconnecting) gets their side at the first round start they are back for.
+    shortcut: a substitute who joins after half-time gets their second-half side; fine for the setup labels.
+    """
+    from app.processing.normalize import played_rounds  # lazy: normalize imports this module
+
+    names = ["round_end", "round_freeze_end", "player_death", "weapon_fire"]
+    events = dict(parser.parse_events(names, other=["is_match_started"]))
+    rounds = SimpleNamespace(
+        round_ends=events.get("round_end", pd.DataFrame()),
+        freeze_ends=events.get("round_freeze_end", pd.DataFrame()),
+        deaths=events.get("player_death", pd.DataFrame()),
+        weapon_fires=events.get("weapon_fire", pd.DataFrame()),
+        tick_rate=DEFAULT_TICK_RATE,
+    )
+    ticks = _safe_ticks(parser, ["team_num"], [start for _, _, start, _ in played_rounds(rounds)])
+    sides: dict[str, int] = {}
+    if "team_num" in ticks:
+        for _, sid, team in sorted(zip(ticks["tick"], ticks["steamid"], ticks["team_num"])):
+            if pd.notna(sid) and team in (2, 3):
+                sides.setdefault(str(int(sid)), int(team))
+    return sides
 
 
 def parse_demo_file(dem_path: str, *, tick_rate: int = DEFAULT_TICK_RATE) -> ParsedDemo:
@@ -188,9 +218,9 @@ def parse_demo_file(dem_path: str, *, tick_rate: int = DEFAULT_TICK_RATE) -> Par
             tick_rate=tick_rate,
             sample_hz=SAMPLE_HZ,
         )
-    except ParseError:
+    except (ParseError, KeyboardInterrupt, SystemExit):
         raise
-    except Exception as exc:
+    except BaseException as exc:  # see inspect_demo_roster: a parser panic is a BaseException
         logger.exception("demoparser2 failed for %s", dem_path)
         if "MalformedMessage" in str(exc):
             raise ParseError(

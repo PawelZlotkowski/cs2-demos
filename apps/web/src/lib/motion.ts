@@ -8,6 +8,9 @@
 export const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 /** Strong ease-in-out for on-screen movement; --ease-in-out in tokens.css. */
 export const EASE_IN_OUT = "cubic-bezier(0.77, 0, 0.175, 1)";
+/** The critically damped spring of --ease-spring in tokens.css, for Web Animations (pair with 520ms, --dur-spring). */
+export const SPRING =
+  "linear(0, 0.044, 0.142, 0.261, 0.381, 0.491, 0.589, 0.672, 0.741, 0.797, 0.842, 0.877, 0.906, 0.928, 0.945, 0.958, 0.968, 0.976, 0.982, 0.986, 0.99, 0.992, 0.994, 0.996, 0.997, 0.998, 0.998, 0.999, 1)";
 
 export function reducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

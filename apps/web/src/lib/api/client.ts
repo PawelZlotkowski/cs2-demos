@@ -36,6 +36,7 @@ import type {
   MomentPicks,
   PickScore,
   PracticePlan,
+  Page,
   ProgressResponse,
   RoundLabel,
   AskEvent,
@@ -49,19 +50,14 @@ import type {
   CoachLanguage,
   ClipManifest,
   MomentClip,
-  CoachRequest,
-  CoachResponse,
   EventsPage,
   Finding,
   FindingKind,
   KnowledgePassage,
   Match,
-  Moment,
   MomentExplanation,
-  PatternsResponse,
   ReviewWrapUp,
   ReviewFocus,
-  RoundClip,
   RoundReplay,
   RoundStats,
   RoundSummary,
@@ -71,12 +67,12 @@ import type {
 } from "@/lib/contracts";
 
 /**
- * Browser: the web app's own /api rewrite (doc 27 A00), so the session cookie is sent.
- * Server (SSR): the API directly, the compose service name when set.
+ * Browser: the web app's own /api rewrite (doc 27 A00), so the session cookie is sent; the rewrite
+ * adds the API version (next.config.ts). Server (SSR): the API directly, so the version is added here.
  */
 const API_URL =
   typeof window === "undefined"
-    ? (process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000")
+    ? `${process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000"}/v1`
     : (process.env.NEXT_PUBLIC_API_BASE ?? "/api");
 
 /** An API error with its status, so pages can tell "sign in" from "not found". */
@@ -144,15 +140,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** Query string from options, leaving out empty ones. */
+function query(opts: Record<string, string | number | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(opts)) if (v != null && v !== "") q.set(k, String(v));
+  return q.toString();
+}
+
 export const api = {
   baseUrl: API_URL,
-  health: () => request<{ status: string }>("/health"),
   /** XHR rather than fetch, because fetch cannot report upload progress. */
   upload: (file: File, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
     new Promise<UploadResponse>((resolve, reject) => {
       const form = new FormData();
       form.append("file", file);
       const xhr = new XMLHttpRequest();
+      // The web's streaming proxy (app/api/matches/upload/route.ts), which forwards to POST /v1/matches
       xhr.open("POST", `${API_URL}/matches/upload`);
       xhr.responseType = "json";
       const abort = () => xhr.abort();
@@ -182,15 +185,11 @@ export const api = {
   getMatch: (id: string) => request<Match>(`/matches/${id}`),
   getStatus: (id: string) => request<StatusResponse>(`/matches/${id}/status`),
   getRounds: (id: string) => request<RoundSummary[]>(`/matches/${id}/rounds`),
-  getRound: (matchId: string, roundId: string) =>
-    request<RoundSummary>(`/matches/${matchId}/rounds/${roundId}`),
   getRoundReplay: (matchId: string, roundId: string) =>
     request<RoundReplay>(`/matches/${matchId}/rounds/${roundId}/replay`),
   getClips: (matchId: string) => request<ClipManifest>(`/matches/${matchId}/clips`),
-  getRoundClip: (matchId: string, roundId: string) =>
-    request<RoundClip>(`/matches/${matchId}/clips/${roundId}`),
   clipUrl: (matchId: string, roundId: string) =>
-    `${API_URL}/matches/${matchId}/clips/${roundId}.mp4`,
+    `${API_URL}/matches/${matchId}/rounds/${roundId}/clip.mp4`,
   getEvents: (
     matchId: string,
     opts?: { fromTick?: number; toTick?: number; offset?: number; limit?: number },
@@ -227,28 +226,19 @@ export const api = {
     request<RoundStats[]>(`/matches/${matchId}/players/${playerId}/round-stats`),
   getPlayerMoments: (matchId: string, playerId: string) =>
     request<SelectedMoment[]>(`/matches/${matchId}/players/${playerId}/moments`),
-  getMoments: (id: string) => request<Moment[]>(`/matches/${id}/moments`),
-  getMoment: (matchId: string, momentId: string) =>
-    request<Moment>(`/matches/${matchId}/moments/${momentId}`),
-  coach: (matchId: string, body: CoachRequest) =>
-    request<CoachResponse>(`/matches/${matchId}/coach`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  patterns: () => request<PatternsResponse>("/users/me/patterns"),
   getMomentExplanation: (matchId: string, playerId: string, momentId: string, lang: CoachLanguage) =>
     request<MomentExplanation>(
       `/matches/${matchId}/players/${playerId}/moments/${momentId}/explanation?lang=${lang}`,
     ),
   explainRound: (matchId: string, playerId: string, round: number, language: CoachLanguage) =>
-    request<MomentExplanation>(`/matches/${matchId}/players/${playerId}/rounds/${round}/explain`, {
+    request<MomentExplanation>(`/matches/${matchId}/players/${playerId}/rounds/${round}/explanation`, {
       method: "POST",
       body: JSON.stringify({ language }),
     }),
   getReviewSummary: (matchId: string, playerId: string, lang: CoachLanguage) =>
     request<MomentExplanation>(`/matches/${matchId}/players/${playerId}/review/summary?lang=${lang}`),
   getReviewWrapUp: (matchId: string, playerId: string, lang: CoachLanguage) =>
-    request<ReviewWrapUp>(`/matches/${matchId}/players/${playerId}/review/wrapup?lang=${lang}`),
+    request<ReviewWrapUp>(`/matches/${matchId}/players/${playerId}/review/wrap-up?lang=${lang}`),
   getPlayerClips: (matchId: string, playerId: string) =>
     request<MomentClip[]>(`/matches/${matchId}/players/${playerId}/clips`),
   retryPlayerClip: (matchId: string, playerId: string, clipId: string) =>
@@ -286,21 +276,21 @@ export const api = {
   deleteBookmark: (matchId: string, id: string) =>
     request<void>(`/matches/${matchId}/bookmarks/${id}`, { method: "DELETE" }),
   explainBookmark: (matchId: string, playerId: string, id: string, language: CoachLanguage) =>
-    request<MomentExplanation>(`/matches/${matchId}/players/${playerId}/bookmarks/${id}/explain`, {
+    request<MomentExplanation>(`/matches/${matchId}/players/${playerId}/bookmarks/${id}/explanation`, {
       method: "POST",
       body: JSON.stringify({ language }),
     }),
   doneWell: (matchId: string, playerId: string, findingId: string) =>
-    request<GoodExamples>(`/matches/${matchId}/players/${playerId}/findings/${findingId}/done-well`),
+    request<GoodExamples>(`/matches/${matchId}/players/${playerId}/findings/${findingId}/good-examples`),
 
   // Coach page Plan (R09) and Knowledge (R12)
   getPlan: (playerId: string, lang: CoachLanguage) => request<PracticePlan>(`/players/${playerId}/plan?lang=${lang}`),
   earlierPlans: (playerId: string, lang: CoachLanguage) =>
-    request<PracticePlan[]>(`/players/${playerId}/plans?lang=${lang}`),
+    request<PracticePlan[]>(`/players/${playerId}/plan/history?lang=${lang}`),
   newPlan: (playerId: string, lang: CoachLanguage) =>
     request<PracticePlan>(`/players/${playerId}/plan?lang=${lang}`, { method: "POST" }),
   tickPlan: (playerId: string, detector: string, done: boolean, lang: CoachLanguage) =>
-    request<PracticePlan>(`/players/${playerId}/plan/${detector}?lang=${lang}`, {
+    request<PracticePlan>(`/players/${playerId}/plan/items/${detector}?lang=${lang}`, {
       method: "PUT",
       body: JSON.stringify({ done }),
     }),
@@ -311,12 +301,12 @@ export const api = {
   },
   getZones: (map: string) => request<MapZone[]>(`/maps/${map}/zones`),
   flagPassage: (id: string, note: string) =>
-    request<void>(`/knowledge/${id}/flag`, { method: "POST", body: JSON.stringify({ note }) }),
+    request<void>(`/knowledge/${id}/flags`, { method: "POST", body: JSON.stringify({ note }) }),
   addKnowledgeNote: (body: KnowledgeNoteRequest) =>
     request<KnowledgeRow>("/knowledge/notes", { method: "POST", body: JSON.stringify(body) }),
 
   // Matches and Progress (R13, R17)
-  listMatches: () => request<MatchRow[]>("/matches"),
+  listMatches: (opts: { map?: string; limit?: number; offset?: number } = {}) => request<Page<MatchRow>>(`/matches?${query(opts)}`),
   rerunCoach: (matchId: string, language: CoachLanguage) =>
     request<StatusResponse>(`/matches/${matchId}/rerun`, { method: "POST", body: JSON.stringify({ language }) }),
   getProgress: (playerId: string) => request<ProgressResponse>(`/players/${playerId}/progress`),
@@ -329,19 +319,19 @@ export const api = {
     return request<LabelsSummary>(`/lab/labels/summary?${q.toString()}`);
   },
   getRoundLabels: (matchId: string, playerId: string, labeller: string) =>
-    request<RoundLabel[]>(`/lab/labels/${matchId}/${playerId}?labeller=${encodeURIComponent(labeller)}`),
+    request<RoundLabel[]>(`/lab/matches/${matchId}/players/${playerId}/labels?labeller=${encodeURIComponent(labeller)}`),
   saveRoundLabel: (body: RoundLabel) =>
     request<RoundLabel>("/lab/labels", { method: "PUT", body: JSON.stringify(body) }),
   getPicks: (matchId: string, playerId: string, labeller: string) =>
     request<{ picks: MomentPicks | null; score: PickScore | null }>(
-      `/lab/picks/${matchId}/${playerId}?labeller=${encodeURIComponent(labeller)}`,
+      `/lab/matches/${matchId}/players/${playerId}/picks?labeller=${encodeURIComponent(labeller)}`,
     ),
   savePicks: (body: MomentPicks) =>
     request<{ picks: MomentPicks; score: PickScore }>("/lab/picks", { method: "PUT", body: JSON.stringify(body) }),
   getEval: () => request<EvalSummary>("/lab/eval"),
   getPair: () => request<ABPair | null>("/lab/eval/pair"),
   ratePair: (a: string, b: string, winner: "a" | "b" | "tie", rater?: string) =>
-    request<void>("/lab/eval/rate", { method: "POST", body: JSON.stringify({ a, b, winner, rater }) }),
+    request<void>("/lab/eval/ratings", { method: "POST", body: JSON.stringify({ a, b, winner, rater }) }),
   getDataset: (opts?: { job?: string; pending?: boolean; limit?: number; offset?: number }) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(opts ?? {})) if (v != null && v !== "" && v !== false) q.set(k, String(v));
@@ -363,7 +353,7 @@ export const api = {
     request<AuthState>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   resetPassword: (code: string, password: string) =>
-    request<AuthState>("/auth/reset", { method: "POST", body: JSON.stringify({ code, password }) }),
+    request<AuthState>("/auth/password-reset", { method: "POST", body: JSON.stringify({ code, password }) }),
   steamStartUrl: (opts: { next?: string; invite?: string; link?: boolean } = {}) => {
     const q = new URLSearchParams();
     if (opts.next) q.set("next", opts.next);
@@ -371,7 +361,7 @@ export const api = {
     if (opts.link) q.set("link", "true");
     return `${API_URL}/auth/steam/start?${q.toString()}`;
   },
-  unlinkSteam: () => request<UserOut>("/users/me/steam/unlink", { method: "POST" }),
+  unlinkSteam: () => request<UserOut>("/users/me/steam", { method: "DELETE" }),
   updateMe: (body: { displayName?: string; username?: string; currentPassword?: string; newPassword?: string }) =>
     request<UserOut>("/users/me", { method: "PATCH", body: JSON.stringify(body) }),
   consent: () => request<UserOut>("/users/me/consent", { method: "POST" }),
@@ -392,14 +382,12 @@ export const api = {
     request<{ momentId: string; seenAt: string; lastT: number | null }[]>(`/matches/${id}/progress`),
   markSeen: (id: string, momentId: string, t?: number) =>
     request<void>(`/matches/${id}/progress`, { method: "POST", body: JSON.stringify({ momentId, t }) }),
-  askHistory: (id: string) => request<AskHistoryItem[]>(`/matches/${id}/ask-history`),
-  askHistoryAcross: (playerId: string) => request<AskHistoryItem[]>(`/players/${playerId}/ask-history`),
+  askHistory: (id: string) => request<AskHistoryItem[]>(`/matches/${id}/asks`),
   myAsks: () => request<MyAskItem[]>("/users/me/asks"),
   getFeedback: (id: string) => request<FeedbackItem[]>(`/matches/${id}/feedback`),
   giveFeedback: (id: string, body: { target: string; kind?: "explanation" | "answer"; verdict: "useful" | "not_right"; note?: string }) =>
     request<void>(`/matches/${id}/feedback`, { method: "POST", body: JSON.stringify(body) }),
   getVersions: (id: string) => request<Omit<ReviewVersion, "playerId">[]>(`/matches/${id}/versions`),
-  getVersion: (id: string, versionId: string) => request<ReviewVersion>(`/matches/${id}/versions/${versionId}`),
   shareState: (id: string) => request<{ enabled: boolean; active: boolean }>(`/matches/${id}/share`),
   share: (id: string) => request<{ token: string; path: string }>(`/matches/${id}/share`, { method: "POST" }),
   unshare: (id: string) => request<void>(`/matches/${id}/share`, { method: "DELETE" }),
@@ -411,17 +399,18 @@ export const api = {
   // Admin panel (doc 30)
   admin: {
     overview: () => request<AdminOverview>("/admin/overview"),
-    users: () => request<AdminUser[]>("/admin/users"),
+    users: (opts: { limit?: number; offset?: number } = {}) => request<Page<AdminUser>>(`/admin/users?${query(opts)}`),
     patchUser: (id: string, body: { role?: Role; disabled?: boolean; displayName?: string }) =>
       request<UserOut>(`/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-    signOutUser: (id: string) => request<{ ended: number }>(`/admin/users/${id}/signout`, { method: "POST" }),
-    resetCode: (id: string) => request<{ code: string; link: string }>(`/admin/users/${id}/reset`, { method: "POST" }),
+    signOutUser: (id: string) => request<{ ended: number }>(`/admin/users/${id}/sessions`, { method: "DELETE" }),
+    resetCode: (id: string) => request<{ code: string; link: string }>(`/admin/users/${id}/reset-code`, { method: "POST" }),
     deleteUser: (id: string) => request<void>(`/admin/users/${id}`, { method: "DELETE" }),
     invites: () => request<Invite[]>("/admin/invites"),
     createInvites: (count: number, role: "player" | "labeller", days: number | null) =>
       request<Invite[]>("/admin/invites", { method: "POST", body: JSON.stringify({ count, role, days }) }),
     revokeInvite: (id: string) => request<void>(`/admin/invites/${id}`, { method: "DELETE" }),
-    matches: () => request<AdminMatch[]>("/admin/matches"),
+    matches: (opts: { owner?: string; limit?: number; offset?: number } = {}) =>
+      request<Page<AdminMatch>>(`/admin/matches?${query(opts)}`),
     setOwner: (matchId: string, ownerId: string) =>
       request<{ ownerId: string }>(`/admin/matches/${matchId}/owner`, { method: "PUT", body: JSON.stringify({ ownerId }) }),
     deleteMatch: (matchId: string) => request<void>(`/admin/matches/${matchId}`, { method: "DELETE" }),
@@ -452,18 +441,15 @@ export const api = {
     restore: (file: File) => {
       const form = new FormData();
       form.append("file", file);
-      return request<{ labels: number; notes: number; restart: boolean }>("/admin/restore", { method: "POST", body: form });
+      return request<{ labels: number; notes: number; restart: boolean }>("/admin/backup/restore", { method: "POST", body: form });
     },
     security: () => request<SecurityInfo>("/admin/security"),
     endSession: (id: string) => request<void>(`/admin/sessions/${id}`, { method: "DELETE" }),
     createToken: (name: string, scope: "read" | "write") =>
       request<ApiToken>("/admin/tokens", { method: "POST", body: JSON.stringify({ name, scope }) }),
     revokeToken: (id: string) => request<void>(`/admin/tokens/${id}`, { method: "DELETE" }),
-    audit: (opts: { action?: string; limit?: number; offset?: number } = {}) => {
-      const q = new URLSearchParams();
-      for (const [k, v] of Object.entries(opts)) if (v != null && v !== "") q.set(k, String(v));
-      return request<{ total: number; items: AuditItem[] }>(`/admin/audit?${q.toString()}`);
-    },
+    audit: (opts: { action?: string; limit?: number; offset?: number } = {}) =>
+      request<Page<AuditItem>>(`/admin/audit?${query(opts)}`),
   },
 };
 

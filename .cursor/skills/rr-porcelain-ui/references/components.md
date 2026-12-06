@@ -175,4 +175,4 @@ Change, keep the props:
 | Run-log check | scale .6 → 1, `--ease-spring-bounce` |
 | Press | scale .97, 120ms |
 
-Never animate on page load, never stagger cards, never loop.
+Pages rise in once on mount (owner, 1 Dec 2026; see `docs/handoff/11-MOTION-SYSTEM.md`). Never stagger cards. Loop only for something really in progress: the skeleton sheen and the coach's thinking line.

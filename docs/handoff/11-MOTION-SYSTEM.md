@@ -33,7 +33,7 @@ This is every animation in the prototype.
 - Use ease-out for entering and ease-in-out for movement. Never use ease-in for UI. Never animate from `scale(0)`.
 - Animate only transforms and opacity. The `viewBox` tween is an SVG attribute, an accepted exception.
 - **Keyboard actions are instant:** `[`, `]`, `V`, `/`, `,`, `.` and Esc. They repeat too often to animate.
-- **Removed on purpose:** page and view fades, stage blur on moment switch, camera sway in the placeholder clip, upload drop fade.
+- **Removed on purpose:** stage blur on moment switch, camera sway in the placeholder clip, upload drop fade. Page entrances came back on 1 Dec 2026 at the owner's request (below).
 
 ## Reduced motion
 
@@ -61,3 +61,23 @@ Built with CSS and the Web Animations API (`apps/web/src/lib/motion.ts`), withou
 | Upload | Drop zone scales to 1.01 on drag-over; the progress bar and the player picker rise in once | 160 to 240ms |
 
 The POV clip no longer transitions `width` (a layout property); the swap FLIP replaces it. Under reduced motion, the FLIPs, the fade and the rise are skipped, and press scales are removed.
+
+## Demo polish (owner, 1 Dec 2026)
+
+Asked for the 9 Dec demo: slide transitions, live loading and a premium feel. CSS at the end of `pages.css`, all inside `prefers-reduced-motion: no-preference`.
+
+| Animation | How | Duration and ease |
+|---|---|---|
+| Page entrance | `.shell > .main` rises 10px and fades in once on mount; the Studio only fades (the radar must not measure a moved stage) | 520ms `--ease-spring` / 370ms `--ease-out` |
+| Skeletons | Shown after 150ms so quick loads never flash; a white sheen crosses each shape (fainter on the dark stage) | 1.6s `--ease-in-out` loop |
+| Studio on click | `app/studio/[matchId]/loading.tsx` shows the Studio silhouettes as soon as a match is clicked | — |
+| Coach thinking line | Text shimmer while the model works | 2.2s linear loop |
+| Coach composer | FLIP between the middle (empty) and the bottom (thread) | 520ms spring |
+| Coach turns | Your question slides in from the right; the answer resolves from a 4px blur when it lands; a view opened from the sidebar rises | 520ms |
+| Coach sidebar | Skeleton rows while loading; a newly saved question drops in at the top | 520ms spring |
+| Match card to Studio | View Transitions API (`lib/viewTransition.ts`): the card's map grows into the radar stage, the rest cross-fades; plain link for new-tab clicks, reduced motion and browsers without the API. The page freezes at most 700ms waiting for the route | 520ms spring; root 260ms |
+| Match card hover | The map peeks 6px up out of the folder (pointer only) | 520ms spring |
+
+Loops are only for something really in progress.
+
+**Where motion is left out on purpose:** the nav and tab bubbles already slide (PillBubble); tables, Progress rows and settings appear without entrances; library cards are not staggered; nothing counts up; keyboard actions stay instant.

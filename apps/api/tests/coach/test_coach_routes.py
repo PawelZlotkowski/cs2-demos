@@ -14,7 +14,7 @@ from app.main import app
 from app.processing import pipeline as pipe_mod
 from app.repositories.matches import repo
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://testserver/v1")
 
 
 def base(mid, pid) -> str:
@@ -42,9 +42,9 @@ def test_moment_explanation_without_model_is_templated_and_cached(analysed):
 
 def test_round_explanation(analysed):
     mid, pid = analysed
-    r = client.post(f"{base(mid, pid)}/rounds/2/explain", json={"language": "nl"})
+    r = client.post(f"{base(mid, pid)}/rounds/2/explanation", json={"language": "nl"})
     assert r.status_code == 200 and r.json()["target"] == "r2" and r.json()["lang"] == "nl"
-    assert client.post(f"{base(mid, pid)}/rounds/30/explain", json={}).status_code == 404
+    assert client.post(f"{base(mid, pid)}/rounds/30/explanation", json={}).status_code == 404
 
 
 def test_ask_streams_steps_then_the_verified_answer(analysed, tmp_path, monkeypatch):
@@ -77,14 +77,14 @@ def test_ask_without_model_answers_from_templates(analysed):
 def test_select_player_takes_a_language(analysed):
     mid, pid = analysed
     r = client.post(f"/matches/{mid}/player", json={"playerId": pid, "language": "pl"})
-    assert r.status_code == 200
+    assert r.status_code == 202
     assert client.post(f"/matches/{mid}/player", json={"playerId": pid, "language": "de"}).status_code == 422
 
 
 def test_round_explain_queues_a_clip_and_lists_it(analysed):
     mid, pid = analysed
     before = client.get(f"{base(mid, pid)}/clips").json()
-    client.post(f"{base(mid, pid)}/rounds/1/explain", json={})
+    client.post(f"{base(mid, pid)}/rounds/1/explanation", json={})
     jobs = client.get(f"{base(mid, pid)}/clips").json()
     assert len(jobs) == len(before) + 1
     extra = jobs[-1]

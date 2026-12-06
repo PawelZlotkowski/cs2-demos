@@ -32,6 +32,17 @@ def test_summary_without_model_counts_moments_in_every_language(analysed, tmp_pa
     assert repo.analysis.explanation(mid, pid, "summary", "en") == en
 
 
+def test_summary_counts_worth_a_look_moments_apart_from_mistakes(analysed):
+    mid, pid = analysed
+    moments, findings = _state(mid, pid)
+    looked = [moments[0].model_copy(update={"kind": "review"}), *moments[1:]]
+    bad = sum(m.kind == "mistake" for m in looked)
+    assert f"{bad} mistake" in fallback_summary(looked, findings, "en") and "1 worth a look." in fallback_summary(looked, findings, "en")
+    assert "1 moment do obejrzenia." in fallback_summary(looked, findings, "pl")
+    assert "1 moment om te bekijken." in fallback_summary(looked, findings, "nl")
+    assert 1.0 in review_numbers(looked, findings)
+
+
 def test_wrapup_fallback_says_what_went_well_and_what_to_fix(analysed):
     mid, pid = analysed
     moments, findings = _state(mid, pid)
@@ -89,10 +100,10 @@ def test_wrapup_can_cite_a_drill_it_looked_up(analysed, tmp_path):
 
 def test_review_endpoints(analysed):
     mid, pid = analysed
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://testserver/v1")
     s = client.get(f"/matches/{mid}/players/{pid}/review/summary?lang=nl")
     assert s.status_code == 200 and s.json()["target"] == "summary" and s.json()["lang"] == "nl"
-    w = client.get(f"/matches/{mid}/players/{pid}/review/wrapup")
+    w = client.get(f"/matches/{mid}/players/{pid}/review/wrap-up")
     body = w.json()
     assert w.status_code == 200 and body["explanation"]["target"] == "wrapup"
     assert body["drills"] and {"detector", "passageId", "title", "text"} <= set(body["drills"][0])

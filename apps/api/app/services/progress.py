@@ -136,12 +136,15 @@ def progress(player_id: str) -> ProgressResponse | None:
                 if zone:
                     deaths[(map_name, zone)] += 1
     examples: dict[tuple[str, str], list[str]] = defaultdict(list)
+    example_rounds: dict[tuple[str, str], list[int]] = defaultdict(list)
     for _ref, rec, f in found:
         key = (f"de_{_map_key((rec.get('match') or {}).get('map'))}", f.zone or "")
         if f.kind == "mistake" and key in deaths and len(examples[key]) < 3:
             examples[key].append(f.id)
+            example_rounds[key].append(f.round)
     zones = [
-        ProgressZone(map=map_name, zone=zone, deaths=n, examples=examples[(map_name, zone)])
+        ProgressZone(map=map_name, zone=zone, deaths=n, examples=examples[(map_name, zone)],
+                     example_rounds=example_rounds[(map_name, zone)])
         for (map_name, zone), n in sorted(deaths.items(), key=lambda kv: (kv[0][0], -kv[1], kv[0][1]))
     ]
     return ProgressResponse(player_id=player_id, matches=matches, detectors=detectors, zones=zones)

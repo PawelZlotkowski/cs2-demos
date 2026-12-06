@@ -411,7 +411,9 @@ class MomentPick(BaseModel):
     t0: float = Field(ge=0, description="Window start, round clock seconds.")
     t1: float = Field(ge=0, description="Window end, round clock seconds.")
     findingIds: list[str] = Field(min_length=1, description="Cited findings, most important first.")
-    kind: Literal["mistake", "good"]
+    kind: Literal["mistake", "good", "review"] = Field(
+        description="review = worth a look: led by a context finding, only when the match lacks mistakes."
+    )
     pickedBecause: str = Field(description="One sentence citing the lead finding, e.g. '[F12] ...'.")
 
 
@@ -438,7 +440,8 @@ select_moments.__doc__ = inspect.unwrap(select_moments).__doc__ = (
     f"""Validate and store your {MIN_MOMENTS}-{TARGET} picked moments for the player. Returns ok and the stored
     moment ids, or the list of problems to fix. Rules: every finding id exists, each window
     contains its findings and is at most 30 s long, at least {MIN_EACH} mistakes and {MIN_EACH} good plays when
-    the match has them, no two moments within {MIN_GAP_S:.0f} s in the same round."""
+    the match has them, no two moments within {MIN_GAP_S:.0f} s in the same round. Mistake slots the match cannot
+    fill may go to review moments led by a context finding, never more than those empty slots."""
 )
 
 

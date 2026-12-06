@@ -1,21 +1,28 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 
 from app.admin.routes import router as admin_router
-from app.api.account import router as account_router
-from app.api.lab import router as lab_router
-from app.api.roadmap import router as roadmap_router
-from app.api.routes import router
+from app.api.docs import GUARD_RESPONSES, NOT_FOUND, TAGS
+from app.api.v1 import PREFIX, analysis, clips, coach, knowledge, lab, matches, me, players, replay, review, sharing, system
 from app.auth.deps import SAFE_METHODS, SESSION_COOKIE, guard
+from app.auth.routes import me_router as account_router
 from app.auth.routes import router as auth_router
 from app.core.config import settings
+from app.models.lab import Health
 
 docs = settings.docs_enabled()
+
+try:
+    VERSION = version("round-reviewer-api")
+except PackageNotFoundError:  # the labeller image runs these sources without installing them
+    VERSION = "0.0.0"
 
 
 @asynccontextmanager
@@ -31,10 +38,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     lifespan=lifespan,
     title=settings.app_name,
-    version="0.1.0",
+    version=VERSION,
     docs_url="/docs" if docs else None,
     redoc_url="/redoc" if docs else None,
     openapi_url="/openapi.json" if docs else None,
+    openapi_tags=TAGS,
+    # Operation IDs are the handler names, so they read well and stay stable for clients
+    generate_unique_id_function=lambda route: route.name,
+    swagger_ui_parameters={"docExpansion": "none", "filter": True},
 )
 
 app.add_middleware(
@@ -71,16 +82,32 @@ def _same_origin(origin: str, request: Request) -> bool:
     return host in {forwarded, request.headers.get("host")} - {None}
 
 
-# Every API route sits behind ``guard`` (sign-in, roles, match ownership)
-ROUTERS = (auth_router, router, account_router, lab_router, roadmap_router, admin_router)
+# One router per docs group, in docs order, all under /v1. Every API route sits behind ``guard``
+# (sign-in, match ownership); the admin and Lab routers add their role on top.
+ROUTERS = (
+    system.router, auth_router, account_router, me.router, matches.router, replay.router, clips.router,
+    analysis.router, review.router, coach.router, players.router, knowledge.router, sharing.router,
+    lab.router, admin_router,
+)
 for r in ROUTERS:
-    app.include_router(r, dependencies=[Depends(guard)])
+    for route in r.routes:
+        if isinstance(route, APIRoute):
+            if "{" in route.path:
+                route.responses = {404: NOT_FOUND, **route.responses}
+    app.include_router(r, prefix=PREFIX, dependencies=[Depends(guard)], responses=GUARD_RESPONSES)
 
 
-@app.get("/")
+@app.get("/", tags=["System"])
 def root() -> dict[str, str | None]:
     return {
         "name": settings.app_name,
         "docs": "/docs" if docs else None,
         "health": "/health",
+        "api": PREFIX,
     }
+
+
+# Outside the version, so probes (compose, Docker HEALTHCHECK, tools/local_app.py) never change
+@app.get("/health", response_model=Health, tags=["System"])
+def health() -> dict[str, str]:
+    return {"status": "ok"}

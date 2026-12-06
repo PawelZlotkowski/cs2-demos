@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LoadState, PageHead, useLoad } from "@/components/admin/ui";
+import { LoadState, PageHead, Pager, useLoad } from "@/components/admin/ui";
 import { api } from "@/lib/api/client";
 import { auditLabel } from "@/lib/audit";
 import { when } from "@/lib/format";
@@ -83,19 +83,7 @@ function AuditBody({ action, offset, setOffset }: { action: string; offset: numb
           </tbody>
         </table>
       </div>
-      {data.total > PAGE ? (
-        <div className="pager">
-          <button type="button" className="btn btn-line" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-            Newer
-          </button>
-          <span className="meta">
-            {offset + 1}–{Math.min(offset + PAGE, data.total)} of {data.total}
-          </span>
-          <button type="button" className="btn btn-line" disabled={offset + PAGE >= data.total} onClick={() => setOffset(offset + PAGE)}>
-            Older
-          </button>
-        </div>
-      ) : null}
+      <Pager offset={offset} total={data.total} size={PAGE} onChange={setOffset} back="Newer" forward="Older" />
     </>
   );
 }

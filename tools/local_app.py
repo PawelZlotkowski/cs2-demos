@@ -254,7 +254,7 @@ def main() -> int:
                 if any(p.poll() is not None for p in children):
                     raise RuntimeError(f'A server stopped. Inspect {logs}.')
                 try:
-                    if request_json(f'http://127.0.0.1:{args.api_port}/health').get('status') == 'ok' and request_json(f'http://127.0.0.1:{args.web_port}/api/health').get('status') == 'ok':
+                    if request_json(f'http://127.0.0.1:{args.api_port}/health').get('status') == 'ok' and 'auth' in request_json(f'http://127.0.0.1:{args.web_port}/api/features'):
                         break
                 except (OSError, ValueError):
                     pass

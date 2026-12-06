@@ -12,7 +12,7 @@ from app.main import app
 from app.rag.ingest import KNOWLEDGE_DIR
 from app.repositories.matches import repo
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://testserver/v1")
 
 
 def lab_on(monkeypatch, tmp_path):
@@ -28,12 +28,12 @@ def test_bookmarks_and_ask_about_this(analysed):
     mid, pid = analysed
     assert client.get(f"/matches/{mid}/bookmarks").json() == []
     r = client.post(f"/matches/{mid}/bookmarks", json={"round": 2, "t": 30.5, "note": "Why did I push here?"})
-    assert r.status_code == 200
+    assert r.status_code == 201
     mark = r.json()
     assert mark["id"].startswith("b") and mark["round"] == 2 and mark["t"] == 30.5
     assert client.post(f"/matches/{mid}/bookmarks", json={"round": 99, "t": 1, "note": "x"}).status_code == 404
 
-    expl = client.post(f"/matches/{mid}/players/{pid}/bookmarks/{mark['id']}/explain", json={"language": "en"})
+    expl = client.post(f"/matches/{mid}/players/{pid}/bookmarks/{mark['id']}/explanation", json={"language": "en"})
     assert expl.status_code == 200
     body = expl.json()
     assert body["target"] == "w2:24.5-34.5" and body["source"] == "template"
@@ -59,19 +59,19 @@ def test_done_well_finds_good_plays_in_the_same_zone(analysed):
         None,
     )
     assert mistake is not None, "synthetic match should have a good play and a mistake in one zone"
-    body = client.get(f"/matches/{mid}/players/{pid}/findings/{mistake.id}/done-well").json()
+    body = client.get(f"/matches/{mid}/players/{pid}/findings/{mistake.id}/good-examples").json()
     assert body["zone"] == mistake.zone and body["items"]
     for item in body["items"]:
         assert item["zone"] == mistake.zone and item["sameMatch"] and item["id"] == f"M1:{item['findingId']}"
         assert item["round"] != mistake.round
-    assert client.get(f"/matches/{mid}/players/{pid}/findings/F999/done-well").status_code == 404
+    assert client.get(f"/matches/{mid}/players/{pid}/findings/F999/good-examples").status_code == 404
 
 
 # --- R16 clip download ---
 
 
 def test_clip_download_name_says_what_happened(analysed):
-    from app.api.routes import clip_download_name
+    from app.api.v1.clips import clip_download_name
     from app.models.contracts import MomentClip
 
     mid, pid = analysed
@@ -96,13 +96,13 @@ def test_practice_plan_template_and_ticks(analysed):
     if first["drillId"]:
         assert f"[{first['drillId']}]" in plan["text"]
 
-    ticked = client.put(f"/players/{pid}/plan/{first['detector']}?lang=en", json={"done": True}).json()
+    ticked = client.put(f"/players/{pid}/plan/items/{first['detector']}?lang=en", json={"done": True}).json()
     assert ticked["items"][0]["done"] and ticked["items"][0]["doneAt"]
     again = client.get(f"/players/{pid}/plan?lang=en").json()
     assert again["items"][0]["done"] and again["createdAt"] == plan["createdAt"]
     fresh = client.post(f"/players/{pid}/plan?lang=pl").json()
     assert fresh["lang"] == "pl" and fresh["items"][0]["done"]
-    assert client.put(f"/players/{pid}/plan/nope", json={"done": True}).status_code == 404
+    assert client.put(f"/players/{pid}/plan/items/nope", json={"done": True}).status_code == 404
     assert client.get("/players/nobody/plan").status_code == 404
 
 
@@ -150,7 +150,7 @@ def test_knowledge_browse_zones_flag_and_notes(analysed, tmp_path, monkeypatch):
     assert zoned["id"] in {r["id"] for r in by_zone}
     assert all(zoned["zones"][0].lower() in {z.lower() for z in r["zones"]} for r in by_zone)
 
-    assert client.post(f"/knowledge/{zoned['id']}/flag", json={"note": "Smoke line is outdated"}).status_code == 204
+    assert client.post(f"/knowledge/{zoned['id']}/flags", json={"note": "Smoke line is outdated"}).status_code == 204
     again = next(r for r in client.get("/knowledge?map=de_mirage").json() if r["id"] == zoned["id"])
     assert again["flags"] == ["Smoke line is outdated"]
 
@@ -199,16 +199,16 @@ def test_listed_knowledge_ids_open_from_a_citation(tmp_path, monkeypatch):
 
 def test_matches_rerun_keeps_the_old_review(analysed):
     mid, pid = analysed
-    row = next(r for r in client.get("/matches").json() if r["id"] == mid)
+    row = next(r for r in client.get("/matches").json()["items"] if r["id"] == mid)
     assert row["playerId"] == pid and row["moments"] > 0 and row["versions"] == 0 and row["model"] is None
 
     client.get(f"/matches/{mid}/players/{pid}/review/summary?lang=en")
     r = client.post(f"/matches/{mid}/rerun", json={"language": "en"})
-    assert r.status_code == 200
+    assert r.status_code == 202
     versions = client.get(f"/matches/{mid}/versions").json()
     assert len(versions) == 1 and versions[0]["model"] == "templates"
     assert versions[0]["moments"] and any(e["target"] == "summary" for e in versions[0]["explanations"])
-    assert next(r for r in client.get("/matches").json() if r["id"] == mid)["versions"] == 1
+    assert next(r for r in client.get("/matches").json()["items"] if r["id"] == mid)["versions"] == 1
 
 
 def test_progress_lists_detectors_and_death_zones(analysed):
@@ -220,6 +220,8 @@ def test_progress_lists_detectors_and_death_zones(analysed):
     assert all(len(d["counts"]) == 1 for d in body["detectors"])
     for z in body["zones"]:
         assert z["deaths"] > 0 and all(e.startswith("M1:F") for e in z["examples"])
+        # One round per example, so the page can say "round 12" instead of "M1:F19"
+        assert len(z["exampleRounds"]) == len(z["examples"]) and all(r >= 1 for r in z["exampleRounds"])
     assert client.get("/players/nobody/progress").status_code == 404
 
 
@@ -247,7 +249,7 @@ def test_labels_are_t17_lines_and_picks_are_scored_blind(analysed, tmp_path, mon
     assert summary["labellers"] == {"ana": 1, "pawel": 1}
     assert summary["agreement"]["a"] == "pawel" and "kappa" in json.dumps(summary["agreement"]).lower()
 
-    assert client.get(f"/lab/picks/{mid}/{pid}?labeller=pawel").json() == {"picks": None, "score": None}
+    assert client.get(f"/lab/matches/{mid}/players/{pid}/picks?labeller=pawel").json() == {"picks": None, "score": None}
     coach = repo.analysis.moments(mid, pid)
     picks = [{"round": m.round, "t0": m.t0, "t1": m.t1, "kind": m.kind} for m in coach[:3]]
     out = client.put("/lab/picks", json={"matchId": mid, "playerId": pid, "labeller": "pawel", "picks": picks}).json()
@@ -301,7 +303,7 @@ def test_evaluation_table_and_blind_ab(tmp_path, monkeypatch, analysed):
     assert {pair["a"]["text"], pair["b"]["text"]} == {"Text [F1].", "Other text [F1]."}
     assert "qwen" not in json.dumps(pair) and "gemma" not in json.dumps(pair)
     winner = "a" if pair["a"]["text"] == "Text [F1]." else "b"
-    assert client.post("/lab/eval/rate", json={"a": pair["a"]["traceId"], "b": pair["b"]["traceId"], "winner": winner}).status_code == 204
+    assert client.post("/lab/eval/ratings", json={"a": pair["a"]["traceId"], "b": pair["b"]["traceId"], "winner": winner}).status_code == 204
     tally = {t["model"]: t for t in client.get("/lab/eval").json()["ratings"]}
     assert tally["qwen3-14b"]["wins"] == 1 and tally["gemma-4-12b"]["losses"] == 1
     assert client.get("/lab/eval/pair").json() is None  # the only pair is rated

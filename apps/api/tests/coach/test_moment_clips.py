@@ -14,7 +14,7 @@ from app.processing import moment_clips
 from app.processing.moment_clips import MomentClipRecorder, moment_window, queue_moment_clips
 from app.repositories.matches import repo
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://testserver/v1")
 
 
 def base(mid, pid) -> str:
@@ -125,7 +125,7 @@ def test_failed_clip_reports_why_and_can_be_retried(recording, analysed, monkeyp
 
     monkeypatch.setattr(moment_clips, "csdm_record", works)
     r = client.post(f"{base(mid, pid)}/clips/{clips[0]['id']}/retry")
-    assert r.status_code == 200 and r.json()["status"] == "ready"
+    assert r.status_code == 202 and r.json()["status"] == "ready"
 
 
 def test_missing_demo_fails_honestly(recording, analysed, tmp_path):

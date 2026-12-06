@@ -2,6 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "api-docs",
+      "runtimeExecutable": "apps/api/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-c",
+        "import os,sys;os.environ['RR_ENV_FILE']='no-such.env';os.environ.setdefault('RR_DATA_DIR','.local/api-docs-data');os.makedirs(os.environ['RR_DATA_DIR'],exist_ok=True);sys.path.insert(0,'apps/api');import uvicorn;from app.main import app;uvicorn.run(app,host='127.0.0.1',port=8792)"
+      ],
+      "port": 8792
+    },
+    {
       "name": "match-room-prototype",
       "runtimeExecutable": "apps/api/.venv/Scripts/python.exe",
       "runtimeArgs": [
@@ -29,6 +38,24 @@
       "name": "local-studio",
       "url": "http://127.0.0.1:3003",
       "port": 3003
+    },
+    {
+      "name": "local-full",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "start-local.ps1"],
+      "port": 3003
+    },
+    {
+      "name": "studio-rehearsal",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set NEXT_DIST_DIR=.next/rehearsal&& cd apps\\web && npx next start --hostname 127.0.0.1 -p 3014"],
+      "port": 3014
+    },
+    {
+      "name": "studio-dev",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set NEXT_DIST_DIR=.next/dev&& cd apps\\web && npx next dev --hostname 127.0.0.1 -p 3013"],
+      "port": 3013
     },
     {
       "name": "clip-labeller-python-dev",

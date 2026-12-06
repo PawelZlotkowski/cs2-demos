@@ -79,40 +79,168 @@ code {
   background: var(--text);
 }
 
-/* ---- Coach page ---- */
+/* ---- Coach page: the history sidebar beside the conversation, as in ChatGPT and Claude ---- */
 
-.page-coach {
+.main.page-coach {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  max-width: none;
+  height: 100%;
+  padding: 0 0 0 var(--gutter);
+  overflow: hidden;
+}
+
+/* A glass pane under the nav capsule; it scrolls on its own, the conversation beside it on its own */
+.coach-side {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
-}
-
-/* This main scrolls itself; its rows must not shrink to fit it. */
-.page-coach > * {
-  flex-shrink: 0;
-}
-
-/* Ask and Plan keep the 720 column of .main inside the edge-scroll main (Knowledge is wide). */
-.main.page-coach.edge-scroll:not(.wide) {
-  padding-inline: max(var(--gutter), calc((100% - 720px) / 2));
-}
-
-/* Who is being coached: a glass capsule like the nav, not a ruled strip. */
-.coach-who {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-4);
-  width: fit-content;
-  max-width: 100%;
-  min-height: var(--bar);
-  margin-bottom: var(--sp-4);
-  padding: 6px var(--sp-5) 6px var(--sp-4);
+  gap: 2px;
+  min-height: 0;
+  margin-bottom: var(--gutter);
+  padding: var(--sp-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   border-radius: var(--r-sheet);
 }
 
-.coach-who p {
+/* Rows inside the 28 pane with 12 padding take the 16 tile radius (concentric) */
+.side-row,
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-tile);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.side-row .icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.side-new {
+  margin-bottom: var(--sp-1);
+  font-weight: 650;
+  color: var(--text);
+}
+
+.side-new .icon {
+  color: var(--text);
+}
+
+/* One line per question, cut with an ellipsis; the full question is in the title */
+.side-item {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The open row is the raised white pill the nav capsule uses */
+:is(.side-row, .side-item)[aria-current] {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pill);
+  color: var(--text);
+}
+
+:is(.side-row, .side-item)[aria-current] .icon {
+  color: var(--text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.side-row, .side-item):not([aria-current]):hover {
+    background: var(--tint-2);
+    color: var(--text);
+  }
+}
+
+.side-recent h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.side-group h3 {
+  margin: var(--sp-5) var(--sp-3) var(--sp-1);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.side-group ul {
+  display: grid;
+  /* minmax(0): a long question must not widen the track past the pane, or the ellipsis never shows */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
   margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-note {
+  margin: var(--sp-5) var(--sp-3) 0;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.side-note p {
+  margin: 0 0 var(--sp-2);
+}
+
+.side-toggle,
+.side-close {
+  display: none;
+}
+
+/* The conversation column: centred at 760 inside a full-height scroller, so its scrollbar sits at the window edge */
+.coach-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 max(var(--gutter), calc((100% - 760px) / 2));
+}
+
+.coach-main.wide {
+  padding-inline: max(var(--gutter), calc((100% - 1080px) / 2));
+}
+
+.coach-main > * {
+  flex-shrink: 0;
+}
+
+.coach-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  min-height: var(--bar);
+  margin-bottom: var(--sp-4);
+}
+
+.coach-bar h1 {
+  margin: 0;
+  font-size: var(--fs-20);
+  letter-spacing: -0.01em;
+}
+
+.coach-bar p {
+  margin: 0;
+}
+
+.coach-bar .lang-pick {
+  margin-left: auto;
 }
 
 .who-pick {
@@ -191,8 +319,164 @@ code {
 .page-ask {
   position: sticky;
   bottom: 0;
-  padding: var(--sp-4) 0 var(--sp-1);
+  padding: var(--sp-4) 0 var(--sp-5);
   background: linear-gradient(transparent, var(--surface-page) var(--sp-4));
+}
+
+/* Empty: the greeting and the composer sit together in the middle, suggestions under them (Claude, Perplexity) */
+.ask-hello {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-2);
+  margin-top: auto;
+  padding-bottom: var(--sp-6);
+  text-align: center;
+}
+
+.ask-hello h2 {
+  margin: 0;
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--track-display);
+}
+
+.ask-hello p {
+  max-width: 54ch;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-15);
+}
+
+.ask-hello .btn {
+  margin-top: var(--sp-2);
+}
+
+.page-ask.is-empty {
+  position: static;
+  display: grid;
+  gap: var(--sp-5);
+  margin-bottom: auto;
+  padding: 0 0 var(--sp-12);
+  background: none;
+}
+
+.page-ask.is-empty .meta {
+  text-align: center;
+}
+
+.page-ask.is-empty .qs {
+  justify-content: center;
+  margin: 0;
+}
+
+/* The composer is the 48 pill of the Studio, a little roomier here where it is the whole page */
+.page-coach .ask-field {
+  padding: 6px;
+}
+
+.page-coach .ask-field .field {
+  padding-inline: var(--sp-4);
+}
+
+/* Turns read like a chat: your question a tinted bubble on the right, the answer as prose under it */
+/* The card hugs its turns; the composer takes the space below and stays at the bottom */
+.page-coach .page-thread {
+  flex: none;
+  padding: var(--sp-6) var(--sp-6) var(--sp-8);
+}
+
+.page-coach .page-ask:not(.is-empty) {
+  margin-top: auto;
+}
+
+.page-coach .qa {
+  padding: 0;
+}
+
+.page-coach .qa + .qa {
+  margin-top: var(--sp-10);
+}
+
+.page-coach .qa .qq {
+  width: fit-content;
+  max-width: 85%;
+  margin: 0 0 var(--sp-4) auto;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-tile);
+  background: var(--tint-2);
+  font-weight: 500;
+  line-height: var(--lh-ui);
+  color: var(--text);
+}
+
+.page-coach .qa .qr {
+  margin-bottom: var(--sp-2);
+  text-align: right;
+}
+
+.page-coach .qa .aa {
+  line-height: 1.65;
+}
+
+.page-coach .qa .aa-note {
+  margin-top: var(--sp-3);
+}
+
+/* Narrow: the sidebar becomes a drawer over the page, opened from the bar */
+@media (max-width: 900px) {
+  .main.page-coach {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+
+  .coach-side {
+    position: fixed;
+    z-index: 20;
+    top: var(--sp-2);
+    bottom: var(--sp-2);
+    left: var(--sp-2);
+    width: min(300px, calc(100vw - var(--sp-12)));
+    margin: 0;
+    transform: translateX(calc(-100% - var(--sp-4)));
+    visibility: hidden;
+    transition: transform var(--dur-spring) var(--ease-spring), visibility 0s linear var(--dur-spring);
+  }
+
+  .coach-side.open {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--dur-spring) var(--ease-spring);
+  }
+
+  .side-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: rgba(29, 26, 34, 0.18);
+  }
+
+  .side-toggle,
+  .side-close {
+    display: grid;
+    place-items: center;
+    width: var(--sp-10);
+    height: var(--sp-10);
+    border-radius: var(--r-pill);
+    color: var(--text-2);
+  }
+
+  .side-toggle {
+    margin-left: calc(-1 * var(--sp-2));
+  }
+
+  .side-close {
+    align-self: flex-end;
+  }
+
+  .page-coach .page-thread {
+    padding: var(--sp-5) var(--sp-4) var(--sp-6);
+  }
 }
 
 /* On the bone ground the suggestions are light porcelain pills, not wells, wrapping in compact rows. */
@@ -211,8 +495,9 @@ code {
   box-shadow: var(--glass-edge);
 }
 
-/* "Ask the coach" in the top bar: secondary to Add match, left out on the Coach page itself */
-.shell:has(.page-coach) .bar-ask {
+/* "Ask the coach" in the top bar: secondary to Add match, left out where an Ask box is already on screen
+   (the Coach page, and the Studio's coach panel, which asks about this match instead of leaving it) */
+.shell:has(.page-coach, .studio) .bar-ask {
   display: none;
 }
 
@@ -1390,6 +1675,8 @@ table.prog tr[data-kind="good"] > * {
 .library-filter.seg { display: flex; flex: none; min-height: var(--sp-12); align-items: center; margin-inline-start: auto; }
 .library-filter button { min-height: var(--sp-8); padding-inline: var(--sp-4); }
 .folder-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 28px; align-items: stretch; }
+/* Show more matches: centred under the folders, on the grid's rhythm */
+.library .pager { justify-content: center; margin-top: var(--sp-8); }
 .folder-shape { position: absolute; pointer-events: none; }
 .match-folder, .library-patterns {
   min-width: 0; position: relative; isolation: isolate; aspect-ratio: 10 / 7; min-height: 252px;
@@ -1846,8 +2133,100 @@ table.prog tr[data-kind="good"] > * {
   .setup-roster, .setup-preferences, .setup-footer { margin-top: var(--sp-4); }
 }
 
-/* --- Coach page, History tab (HistoryTab.tsx): day headings and the collapsed answer --- */
-.history-day { margin: var(--sp-6) 0 var(--sp-3); font-size: var(--fs-13); font-weight: 650; color: var(--text-3); }
-.history > div:first-child .history-day { margin-top: 0; }
-.history .aa.history-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
-.history .qa > .link { margin-top: var(--sp-2); }
+/* ---- Motion and loading (owner, 1 Dec 2026: slide transitions and live skeletons for the 9 Dec demo) ----
+   Transform and opacity only, one-shot except where something is really in progress; nothing under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  /* A page rises in once when it mounts. The Studio only fades, so the radar never measures a moved stage. */
+  .shell > .main { animation: rr-rise 520ms var(--ease-spring) backwards; }
+  .shell > .studio { animation: rr-fade var(--dur-spring-quick) var(--ease-out) backwards; }
+
+  /* Skeletons wait 150ms, so a quick load never flashes one, then a sheen crosses each shape */
+  .loading-state, .side-skel { animation: rr-fade var(--dur-spring-quick) var(--ease-out) 150ms backwards; }
+  .loading-shape i,
+  .loading-state[data-shape="stage"] .loading-shape,
+  .side-skel li { position: relative; overflow: hidden; }
+  .loading-shape i::after,
+  .loading-state[data-shape="stage"] .loading-shape::after,
+  .side-skel li::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+    animation: rr-sheen 1.6s var(--ease-in-out) infinite;
+  }
+  .loading-state[data-shape="stage"] .loading-shape::after {
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  }
+
+  /* While the coach works the words shimmer, as in ChatGPT and Claude; a real in-progress state, so it may loop.
+     A status line, not a headline: avoid-ai-design-ignore: C6 */
+  .thinking {
+    background: linear-gradient(90deg, var(--text-3) 40%, var(--text) 50%, var(--text-3) 60%) 0 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: rr-text-sheen 2.2s linear infinite;
+  }
+
+  /* Coach: a view swapped in from the sidebar rises; your question slides in from its side; the answer
+     resolves out of a soft blur when it lands (components §17, "Answer blocks") */
+  .coach-main > :not(.coach-bar, .page-ask) { animation: rr-rise var(--dur-spring) var(--ease-spring) backwards; }
+  .page-coach .qa .qq { animation: rr-from-right var(--dur-spring) var(--ease-spring) backwards; }
+  .page-coach .qa .aa:not(:has(.thinking)) { animation: rr-resolve var(--dur-spring) var(--ease-out) backwards; }
+  .side-item.is-new { animation: rr-drop var(--dur-spring) var(--ease-spring) backwards; }
+
+  @keyframes rr-rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes rr-fade { from { opacity: 0; } }
+  @keyframes rr-from-right { from { opacity: 0; transform: translateX(16px); } }
+  @keyframes rr-resolve { from { opacity: 0; filter: blur(4px); } }
+  @keyframes rr-drop { from { opacity: 0; transform: translateY(-8px); } }
+  @keyframes rr-sheen { to { transform: translateX(100%); } }
+  @keyframes rr-text-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+}
+
+/* Sidebar skeleton: question-length bars in the row rhythm */
+.side-skel {
+  display: grid;
+  gap: var(--sp-4);
+  margin: var(--sp-5) var(--sp-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-skel li {
+  height: 12px;
+  border-radius: var(--r-pill);
+  background: var(--tint-2);
+}
+
+/* Card to Studio: the match card's map grows into the radar stage (lib/viewTransition.ts). The names exist
+   only while html.vt-studio is set, so nothing in the Studio is a transition layer the rest of the time. */
+html.vt-studio .studio-loading > .loading-state[data-shape="stage"],
+html.vt-studio .studio .stage {
+  view-transition-name: match-stage;
+}
+
+/* What the transition captures must already be visible: no delayed skeleton or page fade under it */
+html.vt-studio :is(.shell > .studio, .loading-state) {
+  animation-duration: 0s;
+  animation-delay: 0s;
+}
+
+::view-transition-group(match-stage) {
+  overflow: clip;
+  border-radius: var(--r-sheet);
+  animation-duration: 520ms;
+  animation-timing-function: var(--ease-spring);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 260ms;
+}
+
+/* A match folder's map peeks up out of the folder on hover, as a file is drawn out before it opens */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .match-folder .folder-map { transition: transform var(--dur-spring) var(--ease-spring); }
+  .match-folder:has(.folder-link:hover) .folder-map { transform: translateY(-6px); }
+}

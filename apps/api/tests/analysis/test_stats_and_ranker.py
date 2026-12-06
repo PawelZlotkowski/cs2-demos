@@ -95,6 +95,22 @@ def test_ranker_with_few_findings():
     assert len(one) == 1 and one[0].t0 == 0.0
 
 
+def test_ranker_fills_missing_mistakes_with_worth_a_look_moments():
+    """Owner's 1 Dec Ancient match: one mistake, three multi-kills, three context findings."""
+    fs = [_f(1, 3, 13.1, "context", "team_flash", 0.585), _f(2, 5, 39.1, "mistake", "unused_utility", 0.8),
+          _f(3, 6, 18.5, "context", "opening_duel", 0.6), _f(4, 15, 65.8, "good", "good_plays", 0.5),
+          _f(5, 16, 24.5, "good", "good_plays", 0.5), _f(6, 18, 41.0, "context", "team_flash", 0.65),
+          _f(7, 18, 64.9, "good", "good_plays", 0.5).model_copy(update={"span": (28.8, 64.9)})]
+    moments = rank_moments(fs)
+    assert [(m.round, m.kind) for m in moments] == [
+        (3, "review"), (5, "mistake"), (6, "review"), (15, "good"), (16, "good"), (18, "good")]  # F6 overlaps F7's clip
+    three_mistakes = fs + [_f(8, 8, 20, "mistake", "dry_peek", 0.7), _f(9, 9, 20, "mistake", "untraded_death", 0.7)]
+    assert "review" not in [m.kind for m in rank_moments(three_mistakes)]
+    assert [m.kind for m in rank_moments(fs[:1])] == ["review"]  # a lone context finding is worth a look
+    # ...but next to a mistake or good play it only joins that moment
+    assert [m.kind for m in rank_moments([fs[1], fs[1].model_copy(update={"id": "F9", "kind": "context"})])] == ["mistake"]
+
+
 def test_mixed_kind_chain_is_one_clip_not_two_copies():
     fs = [_f(1, 1, 10, "mistake", "team_flash", 0.7),
           _f(2, 1, 16, "context", "opening_duel", 0.5),

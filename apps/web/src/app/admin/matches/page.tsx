@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ConfirmButton, LoadState, PageHead, useLoad } from "@/components/admin/ui";
+import { ConfirmButton, LoadState, PageHead, Pager, useLoad } from "@/components/admin/ui";
 import { api } from "@/lib/api/client";
 import { ago, bytes, errorText } from "@/lib/format";
 
@@ -12,15 +12,29 @@ const STATUS: Record<string, string> = {
   failed: "Failed",
 };
 
+const PAGE = 50;
+
 /** Admin, Matches (doc 30 AD05): every match on the PC, whoever uploaded it. */
 export default function AdminMatches() {
-  const { data, error, reload } = useLoad(() => api.admin.matches());
-  const users = useLoad(() => api.admin.users().catch(() => []));
   const [filter, setFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  // A new key per owner and page, so each loads its own rows
+  return <MatchesPage key={`${filter}:${offset}`} filter={filter} setFilter={setFilter} offset={offset} setOffset={setOffset} />;
+}
+
+function MatchesPage({ filter, setFilter, offset, setOffset }: {
+  filter: string;
+  setFilter: (id: string) => void;
+  offset: number;
+  setOffset: (n: number) => void;
+}) {
+  const { data, error, reload } = useLoad(() => api.admin.matches({ owner: filter, offset, limit: PAGE }));
+  // shortcut: the owner pickers list the first 200 users; page them when there are more
+  const users = useLoad(() => api.admin.users({ limit: 200 }).then((p) => p.items).catch(() => []));
   const [msg, setMsg] = useState<string | null>(null);
 
-  const rows = (data ?? []).filter((m) => !filter || m.ownerId === filter);
-  const total = rows.reduce((n, m) => n + m.bytes, 0);
+  const rows = data?.items ?? [];
+  const size = rows.reduce((n, m) => n + m.bytes, 0);
 
   async function act(fn: () => Promise<unknown>, done: string) {
     setMsg(null);
@@ -41,7 +55,7 @@ export default function AdminMatches() {
           <label className="sr-only" htmlFor="owner">
             Owner
           </label>
-          <select id="owner" className="input small" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <select id="owner" className="input small" value={filter} onChange={(e) => { setOffset(0); setFilter(e.target.value); }}>
             <option value="">Everyone</option>
             {users.data.map((u) => (
               <option key={u.id} value={u.id}>
@@ -49,14 +63,19 @@ export default function AdminMatches() {
               </option>
             ))}
           </select>
-          <span className="meta">
-            {rows.length} {rows.length === 1 ? "match" : "matches"}, {bytes(total)}
-          </span>
+          {data ? (
+            <span className="meta">
+              {/* The size is only exact when every match is on this page */}
+              {data.total} {data.total === 1 ? "match" : "matches"}
+              {rows.length === data.total ? `, ${bytes(size)}` : ""}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {msg ? <p className="meta" role="status">{msg}</p> : null}
       <LoadState error={error} loading={!data} />
       {data && rows.length ? (
+        <>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -127,6 +146,8 @@ export default function AdminMatches() {
             </tbody>
           </table>
         </div>
+        <Pager offset={offset} total={data.total} size={PAGE} onChange={setOffset} />
+        </>
       ) : data ? (
         <p className="meta">No matches.</p>
       ) : null}

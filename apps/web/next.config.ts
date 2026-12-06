@@ -20,6 +20,8 @@ const labellerHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // NEXT_DIST_DIR=.next/dev lets `next dev` run beside the local app's `next start` without overwriting its build
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   // Compression would buffer the Ask tab's server-sent events
   compress: false,
@@ -28,7 +30,9 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg"],
   async rewrites() {
     if (LABELLER) return [];
-    return [{ source: "/api/:path*", destination: `${API}/:path*` }];
+    // The browser's way to the API version: /api/matches here is /v1/matches there (SSR in client.ts and
+    // the upload proxy add /v1 themselves)
+    return [{ source: "/api/:path*", destination: `${API}/v1/:path*` }];
   },
   async headers() {
     if (!LABELLER) return [];

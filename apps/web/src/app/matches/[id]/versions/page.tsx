@@ -7,6 +7,7 @@ import { modelLabel } from "@/components/coach/CoachExplanation";
 import { CoachText } from "@/components/coach/CoachText";
 import { LoadingState } from "@/components/LoadingState";
 import { api } from "@/lib/api/client";
+import { kindLabel } from "@/lib/coach/findings";
 import { when } from "@/lib/format";
 import { formatClock } from "@/lib/replay/time";
 
@@ -55,7 +56,7 @@ export default function VersionsPage() {
                 <li key={m.id}>
                   <h3>
                     <span className="num">{String(i + 1).padStart(2, "0")}</span> Round {m.round}, {formatClock(m.t0)}
-                    <span className="tag">{m.kind === "good" ? "Good play" : "Mistake"}</span>
+                    <span className="tag">{kindLabel(m.kind)}</span>
                   </h3>
                   <p className="coach-voice">
                     <CoachText text={text.get(m.id) ?? m.pickedBecause} momentLabel={label} />

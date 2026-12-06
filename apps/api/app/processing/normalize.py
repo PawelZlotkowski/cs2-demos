@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from typing import Any
 
 import pandas as pd
@@ -27,18 +28,6 @@ def normalize_parsed(match_id: str, parsed: ParsedDemo) -> dict[str, Any]:
     meta = get_map_meta(map_raw)
     tick_rate = parsed.tick_rate
 
-    # Prefer freeze_end ticks as round starts; pair with round_end rows that have a winner
-    ends = parsed.round_ends.copy()
-    if len(ends):
-        if "is_match_started" in ends:
-            # Warm-up rows precede the match start. The final round's row also reads
-            # False (game over), so only the leading rows are dropped.
-            ends = ends[ends["is_match_started"].fillna(False).astype(bool).cummax()]
-        ends = ends[ends["tick"] > 1].reset_index(drop=True)
-
-    freeze = parsed.freeze_ends.copy() if len(parsed.freeze_ends) else pd.DataFrame(columns=["tick"])
-    freeze_ticks = sorted(int(t) for t in freeze["tick"].tolist()) if len(freeze) else []
-
     rounds_meta: list[dict[str, Any]] = []
     round_replays: dict[str, dict[str, Any]] = []
     round_replays = {}
@@ -46,28 +35,9 @@ def normalize_parsed(match_id: str, parsed: ParsedDemo) -> dict[str, Any]:
     # Build player roster with best-known team from tick mid-match
     roster = _build_roster(parsed)
 
-    prev_end = 0  # end of the last kept (or dropped knife) round
-    for _, end_row in ends.iterrows():
-        winner = _normalize_winner(end_row.get("winner"))
-        if winner is None:
-            # Half-time, restart and recording-start markers: no round was played
-            continue
-        end_tick = int(end_row["tick"])
+    for end_row, winner, start_tick, end_tick in played_rounds(parsed):
         reason = end_row.get("reason")
         reason_s = str(reason) if pd.notna(reason) else None
-
-        # Start: last freeze_end since the previous round ended, else previous end.
-        # A freeze_end can start only one round, so two ends never share a start.
-        start_tick = max((ft for ft in freeze_ticks if prev_end < ft < end_tick), default=0)
-        if start_tick <= 0 and prev_end:
-            start_tick = prev_end
-        if start_tick <= 0:
-            start_tick = max(0, end_tick - tick_rate * 90)
-        knife = not prev_end and _is_knife_round(parsed, start_tick, end_tick)
-        prev_end = end_tick
-        if knife:
-            # FACEIT knife round for sides: not part of the match, so the pistol round is round 1
-            continue
 
         round_number = len(rounds_meta) + 1
         round_id = f"r{round_number}"
@@ -134,6 +104,47 @@ def normalize_parsed(match_id: str, parsed: ParsedDemo) -> dict[str, Any]:
             "eventCount": sum(len(r["events"]) for r in round_replays.values()),
         },
     }
+
+
+def played_rounds(parsed: ParsedDemo) -> Iterator[tuple[pd.Series, str, int, int]]:
+    """(round_end row, winner, start tick, end tick) per played round; warm-up and a knife round are dropped.
+
+    Reads only round_ends, freeze_ends, deaths, weapon_fires and tick_rate, so roster
+    inspection can pass just those and find round 1 the same way the full parse does.
+    """
+    # Prefer freeze_end ticks as round starts; pair with round_end rows that have a winner
+    ends = parsed.round_ends.copy()
+    if len(ends):
+        if "is_match_started" in ends:
+            # Warm-up rows precede the match start. The final round's row also reads
+            # False (game over), so only the leading rows are dropped.
+            ends = ends[ends["is_match_started"].fillna(False).astype(bool).cummax()]
+        ends = ends[ends["tick"] > 1].reset_index(drop=True)
+
+    freeze = parsed.freeze_ends.copy() if len(parsed.freeze_ends) else pd.DataFrame(columns=["tick"])
+    freeze_ticks = sorted(int(t) for t in freeze["tick"].tolist()) if len(freeze) else []
+
+    prev_end = 0  # end of the last kept (or dropped knife) round
+    for _, end_row in ends.iterrows():
+        winner = _normalize_winner(end_row.get("winner"))
+        if winner is None:
+            # Half-time, restart and recording-start markers: no round was played
+            continue
+        end_tick = int(end_row["tick"])
+
+        # Start: last freeze_end since the previous round ended, else previous end.
+        # A freeze_end can start only one round, so two ends never share a start.
+        start_tick = max((ft for ft in freeze_ticks if prev_end < ft < end_tick), default=0)
+        if start_tick <= 0 and prev_end:
+            start_tick = prev_end
+        if start_tick <= 0:
+            start_tick = max(0, end_tick - parsed.tick_rate * 90)
+        knife = not prev_end and _is_knife_round(parsed, start_tick, end_tick)
+        prev_end = end_tick
+        if knife:
+            # FACEIT knife round for sides: not part of the match, so the pistol round is round 1
+            continue
+        yield end_row, winner, start_tick, end_tick
 
 
 def _is_knife_round(parsed: ParsedDemo, start_tick: int, end_tick: int) -> bool:

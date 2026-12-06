@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { Icon } from "@/components/Icon";
 import { api, ApiError } from "@/lib/api/client";
 import type { CoachLanguage } from "@/lib/contracts";
 import { reducedMotion } from "@/lib/motion";
@@ -30,6 +31,8 @@ type Props = CiteHandlers & {
   matchId: string;
   /** Ask requires a player whose match findings are available. */
   playerId?: string | null;
+  /** A player is chosen and the review is still being written, so there are no findings yet. */
+  analysing?: boolean;
   round: number;
   momentId?: string | null;
   language: CoachLanguage;
@@ -79,6 +82,7 @@ export const STEP_LABELS: Record<string, string> = {
 export function CoachPanel({
   matchId,
   playerId,
+  analysing,
   round,
   momentId,
   language,
@@ -308,13 +312,15 @@ export function CoachPanel({
               onFocus={onAsk}
             />
             <button type="submit" className="ask-send" aria-label="Send question" disabled={!playerId || !draft.trim() || busy}>
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3m-5 5 5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <Icon name="send" />
             </button>
           </div>
         </form>
         {playerId ? null : (
           <div className="proto-note">
-            Pick a player to analyse so the coach can answer from their findings.
+            {analysing
+              ? "The coach can answer once this review is ready. The replay works already."
+              : "Pick a player to analyse so the coach can answer from their findings."}
           </div>
         )}
       </div>

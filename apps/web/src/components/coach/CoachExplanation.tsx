@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/components/Icon";
 import { LoadingState } from "@/components/LoadingState";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api/client";
@@ -101,11 +102,7 @@ export function CoachExplanation({ matchId, playerId, momentId, round, language,
           {evidence}
           <div className="source-tile" data-checked={state.data.source === "agent" && !state.data.verifierErrors.length} title={state.data.model ?? undefined}>
             <span aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                {state.data.source === "agent" && !state.data.verifierErrors.length
-                  ? <path d="M3.5 8.5l3 3 6-7" />
-                  : <path d="M8 7.5V11.5M8 4.6v.1" />}
-              </svg>
+              <Icon name={state.data.source === "agent" && !state.data.verifierErrors.length ? "check" : "info"} />
             </span>
             <p>
             {sourceNote(state.data)}

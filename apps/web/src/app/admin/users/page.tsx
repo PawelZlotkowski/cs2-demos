@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ConfirmButton, LoadState, PageHead, Secret, useLoad } from "@/components/admin/ui";
+import { ConfirmButton, LoadState, PageHead, Pager, Secret, useLoad } from "@/components/admin/ui";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { api } from "@/lib/api/client";
 import type { Role } from "@/lib/contracts";
@@ -13,10 +13,18 @@ const ROLES: { id: Role; label: string }[] = [
   { id: "admin", label: "Admin" },
 ];
 
+const PAGE = 50;
+
 /** Admin, Users (doc 30 AD04): roles, disable, sign out everywhere, reset code, delete. */
 export default function AdminUsers() {
+  const [offset, setOffset] = useState(0);
+  // A new key per page, so each loads its own rows
+  return <UsersPage key={offset} offset={offset} setOffset={setOffset} />;
+}
+
+function UsersPage({ offset, setOffset }: { offset: number; setOffset: (n: number) => void }) {
   const { state, user: me } = useAuth();
-  const { data, error, reload } = useLoad(() => api.admin.users());
+  const { data, error, reload } = useLoad(() => api.admin.users({ offset, limit: PAGE }));
   const [msg, setMsg] = useState<string | null>(null);
   const [reset, setReset] = useState<{ name: string; code: string } | null>(null);
 
@@ -55,7 +63,8 @@ export default function AdminUsers() {
         </div>
       ) : null}
       <LoadState error={error} loading={!data} />
-      {data && data.length ? (
+      {data && data.items.length ? (
+        <>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -72,7 +81,7 @@ export default function AdminUsers() {
               </tr>
             </thead>
             <tbody>
-              {data.map((u) => (
+              {data.items.map((u) => (
                 <tr key={u.id} data-off={u.disabled || undefined}>
                   <td>
                     <b>{u.displayName}</b>
@@ -142,6 +151,8 @@ export default function AdminUsers() {
             </tbody>
           </table>
         </div>
+        <Pager offset={offset} total={data.total} size={PAGE} onChange={setOffset} />
+        </>
       ) : data ? (
         <p className="meta">No accounts yet.</p>
       ) : null}

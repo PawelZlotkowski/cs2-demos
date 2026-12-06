@@ -25,7 +25,7 @@ export async function POST(req: Request): Promise<Response> {
   if (ip) headers.set("x-forwarded-for", ip);
 
   try {
-    const res = await fetch(`${API}/matches/upload`, {
+    const res = await fetch(`${API}/v1/matches`, {
       method: "POST",
       headers,
       body: req.body,

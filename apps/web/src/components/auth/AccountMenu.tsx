@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api/client";
 import { useAuth } from "./AuthProvider";
 
@@ -41,10 +42,7 @@ export function AccountMenu() {
   if (state.authEnabled && !user) {
     return (
       <Link href="/signin" className="acct-btn glass" aria-label="Sign in" title="Sign in">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-          <circle cx="8" cy="5.5" r="2.5" />
-          <path d="M2.5 13.5a5.5 5.5 0 0 1 11 0" />
-        </svg>
+        <Icon name="user" size={18} />
       </Link>
     );
   }
@@ -92,20 +90,24 @@ export function AccountMenu() {
             </p>
           )}
           <Link href="/settings">
+            <Icon name="settings" />
             Settings
           </Link>
           {user.role === "admin" ? (
             <Link href="/admin">
+              <Icon name="shield" />
               Admin panel
             </Link>
           ) : null}
           {user.role === "labeller" ? (
             <Link href="/admin/lab">
+              <Icon name="flask" />
               Lab
             </Link>
           ) : null}
           {state.authEnabled ? (
             <button type="button" onClick={() => void signOut()}>
+              <Icon name="logout" />
               Sign out
             </button>
           ) : null}

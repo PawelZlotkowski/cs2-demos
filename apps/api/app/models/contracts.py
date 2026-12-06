@@ -9,7 +9,7 @@ Canonical shapes for Round Reviewer. Keep in sync with:
 from __future__ import annotations
 
 from enum import Enum
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Generic, Literal, TypeVar, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -519,7 +519,8 @@ class SelectedMoment(CamelModel):
     """One of the 5–6 moments for a player (plan §6.2).
 
     ``source`` is ``ranker`` for the code fallback; the phase 2 agent writes
-    ``agent``. ``t0``/``t1`` are round clock seconds.
+    ``agent``. ``t0``/``t1`` are round clock seconds. ``review`` ("worth a
+    look") is led by a context finding and only fills empty mistake slots.
     """
 
     id: str  # "m1"
@@ -527,7 +528,7 @@ class SelectedMoment(CamelModel):
     t0: float
     t1: float
     finding_ids: list[str] = Field(alias="findingIds")
-    kind: Literal["mistake", "good"]
+    kind: Literal["mistake", "good", "review"]
     picked_because: str = Field(alias="pickedBecause")
     score: float | None = None
     source: Literal["ranker", "agent"] = "ranker"
@@ -972,6 +973,18 @@ class DatasetReviewRequest(CamelModel):
 # --- Matches and Progress (A08 / A11 without accounts; roadmap R13, R17) ---
 
 
+T = TypeVar("T")
+
+
+class Page(CamelModel, Generic[T]):
+    """One page of a list that grows; ``total`` counts every row the filters match."""
+
+    items: list[T]
+    total: int
+    limit: int
+    offset: int
+
+
 class MatchRow(CamelModel):
     id: str
     map: str
@@ -1008,6 +1021,7 @@ class ProgressZone(CamelModel):
     zone: str
     deaths: int
     examples: list[str]  # "M2:F3"
+    example_rounds: list[int] = Field(default_factory=list, alias="exampleRounds")  # the round of each example, same order
 
 
 class ProgressResponse(CamelModel):

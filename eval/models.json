@@ -1,0 +1,59 @@
+{
+  "_readme": "Models for eval/run_comparison.py. 'file' is a GGUF in RR_MODELS_DIR (default ~/models); a missing file is skipped and its download printed. 'file': null is the no-model baseline. Optional: 'ctx' (default 16384, as in the app), 'sampling' (default from the label), 'args' (extra llama-server flags). Picks and reasons: docs/coach/MODEL-OPTIONS.md, 1 Dec 2026.",
+  "models": [
+    {
+      "label": "no-model",
+      "file": null,
+      "why": "Code ranker and finding templates: what the app shows with the model off"
+    },
+    {
+      "label": "qwen3-14b",
+      "file": "Qwen3-14B-Q4_K_M.gguf",
+      "source": "Qwen/Qwen3-14B-GGUF",
+      "sizeGB": 9.0,
+      "why": "The proposal's baseline model (26 Sep)"
+    },
+    {
+      "label": "gemma-4-12b",
+      "file": "gemma-4-12b-it-Q6_K.gguf",
+      "source": "unsloth/gemma-4-12b-it-GGUF",
+      "sizeGB": 9.8,
+      "why": "Dense 12B of the family the app uses"
+    },
+    {
+      "label": "gemma-4-26b-a4b",
+      "file": "gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
+      "source": "unsloth/gemma-4-26B-A4B-it-GGUF",
+      "sizeGB": 13.6,
+      "why": "The app's model since 23 Nov (MoE, 3.8B active)"
+    },
+    {
+      "label": "qwen3.5-9b",
+      "file": "Qwen3.5-9B-Q8_0.gguf",
+      "source": "unsloth/Qwen3.5-9B-GGUF",
+      "sizeGB": 9.53,
+      "why": "Smallest current Qwen: is a 9B enough for grounded coaching?"
+    },
+    {
+      "label": "bielik-11b-v3.1",
+      "file": "Bielik-11B-v3.1-Instruct.Q6_K.gguf",
+      "source": "speakleash/Bielik-11B-v3.1-Instruct-GGUF",
+      "sizeGB": 9.16,
+      "why": "Polish-first model (SpeakLeash, 10 Nov 2026); tool calling claimed, untested in llama.cpp"
+    },
+    {
+      "label": "gpt-oss-20b",
+      "file": "gpt-oss-20b-MXFP4.gguf",
+      "source": "ggml-org/gpt-oss-20b-GGUF",
+      "sizeGB": 12.11,
+      "why": "Another vendor's family (OpenAI open weights, MoE); strong tool calls, English-centric"
+    },
+    {
+      "label": "qwen3.8-27b",
+      "file": "Qwen3.8-27B-UD-Q3_K_XL.gguf",
+      "source": "unsloth/Qwen3.8-27B-GGUF",
+      "sizeGB": 13.15,
+      "why": "Strongest tool-calling benchmark that fits 16 GB (dense 27B at 3-bit); about half Qwen3-14B's speed"
+    }
+  ]
+}

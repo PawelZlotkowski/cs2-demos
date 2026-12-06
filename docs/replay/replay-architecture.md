@@ -96,20 +96,22 @@ Match metadata omits sample blobs. Events may also be queried match-wide with ti
 
 ## API schema (MVP)
 
+Every path below is under `/v1` on the API (the web calls `/api/...`, which its rewrite sends to `/v1/...`). The full, current list is `/docs` and `apps/api/openapi.json`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/matches/upload` | Accept `.dem` / `.dem.zst`; return id + `uploaded` |
+| `POST` | `/matches` | Accept `.dem` / `.dem.zst`; return id + `uploaded` (202) |
 | `GET` | `/matches/{id}/status` | Processing stages + error |
 | `GET` | `/matches/{id}` | Match metadata (map, score, rounds, players) |
 | `GET` | `/matches/{id}/rounds` | Round list (numbers, winners, start/end ticks, duration) |
 | `GET` | `/matches/{id}/rounds/{round_id}` | Round detail |
 | `GET` | `/matches/{id}/rounds/{round_id}/replay` | Samples + events for Radar (+ optional `clip`) |
 | `GET` | `/matches/{id}/clips` | ClipManifest (per-round gameplay status) |
-| `GET` | `/matches/{id}/clips/{round_id}` | RoundClip metadata |
-| `GET` | `/matches/{id}/clips/{round_id}.mp4` | Stream / Range-seek MP4 |
+| `GET` | `/matches/{id}/rounds/{round_id}/clip` | RoundClip metadata |
+| `GET` | `/matches/{id}/rounds/{round_id}/clip.mp4` | Stream / Range-seek MP4 |
 | `GET` | `/matches/{id}/events` | Paginated/ranged events (`fromTick`/`toTick` or `fromT`/`toT`) |
 
-Legacy coaching routes (`/moments`, `/coach`) may remain stubbed but must not be the main replay path.
+The legacy coaching stubs (`/moments`, `/coach`) were removed with `/v1` (1 Dec 2026).
 
 ## Gameplay clips (CS Demo Manager)
 

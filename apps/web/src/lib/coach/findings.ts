@@ -45,6 +45,7 @@ export function kindGlyph(kind: FindingKind | SelectedMoment["kind"]): "mistake"
 export function kindLabel(kind: FindingKind | SelectedMoment["kind"]): string {
   if (kind === "mistake") return "Mistake";
   if (kind === "good") return "Good play";
+  if (kind === "review") return "Worth a look";
   if (kind === "pattern") return "Pattern";
   return "Context";
 }

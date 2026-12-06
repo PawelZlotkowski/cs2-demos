@@ -29,6 +29,7 @@ British spelling. Handoff docs in `docs/handoff/` are the source of truth for pr
 | `docs/handoff/` | All agents (read-first) | Product, design, contracts, decisions |
 | `docs/replay/` | Demo Replay | Parser research, time model, sampling, API, persistence, performance |
 | `docs/coach/` | AI Coach (read-first for this milestone) | Plan, task board, school proposal |
+| `apps/api/app/api/v1/` | All API agents | Studio routes, one router per `/docs` group (`matches.py`, `replay.py`, `coach.py`, …; shared helpers in `deps.py`); auth and admin routes stay in `app/auth/`, `app/admin/`. Response models in `app/models/` (`contracts.py`, `admin.py`, `account.py`, `lab.py`); `apps/api/openapi.json` is the reviewed API snapshot ([audit plan](docs/planning/API-AUDIT-PLAN-2026-12-01.md)) |
 | `apps/api/app/analysis/` | AI Coach | Analysis extract, detectors D1–D10, round stats, code ranker |
 | `apps/api/app/coach/` | AI Coach | LLM client, agent loop, tools, MCP server factory, verifier, prompts, jobs |
 | `apps/api/app/auth/`, `apps/api/app/admin/` | Accounts | Users, sessions, Steam sign-in, roles, the `guard` on every route; admin panel API ([30](docs/handoff/30-REVIEW-AND-ADMIN-PANEL.md)) |
@@ -80,7 +81,7 @@ docker compose up --build
 - API: http://localhost:8000 (`/health`, `/docs`)  
 - Compose: [`compose.yaml`](compose.yaml) · Dockerfiles under `docker/`
 
-The browser calls `/api` on the web app, which Next rewrites to the API (`API_INTERNAL_URL`, fixed at build time: `http://api:8000` in Docker). Ports are bound to 127.0.0.1.
+The browser calls `/api` on the web app, which Next rewrites to the API's `/v1` (`API_INTERNAL_URL`, fixed at build time: `http://api:8000` in Docker). Ports are bound to 127.0.0.1. `/health` and `/docs` stay at the API's root; versioning rule in [16-DATA-CONTRACTS](docs/handoff/16-DATA-CONTRACTS.md).
 
 ### API (`apps/api`) — local
 

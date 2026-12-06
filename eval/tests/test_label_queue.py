@@ -32,6 +32,29 @@ def test_revenge_kills_are_picked_where_they_test_a_limit():
                      'F3': f'{revenge}: close but slow: tests the time limit', 'F4': f'{revenge}: close but slow: tests the time limit'}
 
 
+def test_three_kinds_of_death_are_picked_on_purpose():
+    death = 'candidate.unflagged_death'
+    far = dict(teammatesAlive=2, nearestTeammateM=30., traded=0)  # a saved finding stores true/false as 1/0
+    run = dict(speedUps=160, killerSpeedUps=80, **far)
+    rows = [  # aim offsets place F6, F8 and F7 at the two ends and the middle, so the usual spread takes those
+        finding(1, death, rnd=1, aimOffset1sDeg=100., speedUps=230, killerSpeedUps=10, teammatesAlive=3, nearestTeammateM=5., traded=0),
+        finding(2, death, rnd=2, aimOffset1sDeg=90., **run),
+        finding(3, death, rnd=3, aimOffset1sDeg=80., speedUps=20, killerSpeedUps=150, carryingBomb=1, **far),
+        finding(4, death, rnd=4, aimOffset1sDeg=40., **{**run, 'traded': 1}),
+        finding(5, death, rnd=5, aimOffset1sDeg=30., speedUps=20, killerSpeedUps=150, carryingBomb=1, sinceOwnKillS=1., **far),
+        finding(6, death, rnd=6, aimOffset1sDeg=170.), finding(7, death, rnd=7, aimOffset1sDeg=50.), finding(8, death, rnd=8, aimOffset1sDeg=1.)]
+    assert pick({('a', 'p'): rows})[('a', 'p')] == {
+        'F6': f'{death}: crosshair far from the killer 1 s before', 'F8': f'{death}: crosshair already on the killer',
+        'F7': f'{death}: typical crosshair offset', 'F1': f'{death}: ran at full speed into an enemy standing still',
+        'F2': f'{death}: ran into a waiting enemy with no teammate near', 'F3': f'{death}: bomb carrier died with no teammate near'}
+    # A death two detectors flag is one pick, named after the first; the severity spread takes the other six rows
+    rows = [finding(base + i, kind, rnd=base + i, severity=s) for kind, base in (('dry_peek', 10), ('unused_utility', 20))
+            for i, s in ((0, .9), (2, .3), (3, .1))]
+    rows += [finding(11, 'dry_peek', rnd=2, severity=.8, **run), finding(21, 'unused_utility', rnd=2, severity=.8, **run)]
+    picks = pick({('a', 'p'): rows})[('a', 'p')]
+    assert len(picks) == 7 and picks['F11'] == 'dry_peek: ran into a waiting enemy with no teammate near'
+
+
 def with_research_findings(store):
     snapshot = store.snapshot(DEMO, PLAYER)
     snapshot['findings'] += [finding(2, 'dry_peek', rnd=2, t=3.), finding(3, 'candidate.unflagged_death', rnd=2, t=3.5, aimOffset1sDeg=40.)]

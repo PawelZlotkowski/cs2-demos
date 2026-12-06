@@ -48,6 +48,7 @@ def review_numbers(moments: list[SelectedMoment], findings: list[Finding]) -> se
     counts = Counter(detector_key(f) for f in review_findings(moments, findings))
     numbers = {float(len(moments)), float(sum(m.kind == "mistake" for m in moments))}
     numbers.add(float(sum(m.kind == "good" for m in moments)))
+    numbers.add(float(sum(m.kind == "review" for m in moments)))
     numbers.update(float(n) for n in counts.values())
     numbers.update(float(n) for n in Counter(detector_key(f) for f in lead).values())
     return numbers
@@ -114,21 +115,27 @@ def _counts_sentence(moments: list[SelectedMoment], lang: str) -> str:
     n = len(moments)
     bad = sum(m.kind == "mistake" for m in moments)
     good = sum(m.kind == "good" for m in moments)
+    look = sum(m.kind == "review" for m in moments)
     if lang == "pl":
-        return (
-            f"Coach wybrał {n} {_pl(n, 'moment', 'momenty', 'momentów')}: "
-            f"{bad} {_pl(bad, 'błąd', 'błędy', 'błędów')} i "
-            f"{good} {_pl(good, 'dobre zagranie', 'dobre zagrania', 'dobrych zagrań')}."
-        )
+        parts = [f"{bad} {_pl(bad, 'błąd', 'błędy', 'błędów')}",
+                 f"{good} {_pl(good, 'dobre zagranie', 'dobre zagrania', 'dobrych zagrań')}"]
+        if look:
+            parts.append(f"{look} {_pl(look, 'moment', 'momenty', 'momentów')} do obejrzenia")
+        return f"Coach wybrał {n} {_pl(n, 'moment', 'momenty', 'momentów')}: {_join(parts, 'i')}."
     if lang == "nl":
-        return (
-            f"De coach koos {n} {'moment' if n == 1 else 'momenten'}: "
-            f"{bad} {'fout' if bad == 1 else 'fouten'} en {good} {'goede actie' if good == 1 else 'goede acties'}."
-        )
-    return (
-        f"The coach picked {n} {'moment' if n == 1 else 'moments'}: "
-        f"{bad} {'mistake' if bad == 1 else 'mistakes'} and {good} {'good play' if good == 1 else 'good plays'}."
-    )
+        parts = [f"{bad} {'fout' if bad == 1 else 'fouten'}", f"{good} {'goede actie' if good == 1 else 'goede acties'}"]
+        if look:
+            parts.append(f"{look} {'moment' if look == 1 else 'momenten'} om te bekijken")
+        return f"De coach koos {n} {'moment' if n == 1 else 'momenten'}: {_join(parts, 'en')}."
+    parts = [f"{bad} {'mistake' if bad == 1 else 'mistakes'}", f"{good} {'good play' if good == 1 else 'good plays'}"]
+    if look:
+        parts.append(f"{look} worth a look")
+    return f"The coach picked {n} {'moment' if n == 1 else 'moments'}: {_join(parts, 'and')}."
+
+
+def _join(parts: list[str], word: str) -> str:
+    """"a and b" or "a, b and c" (no serial comma, as in the rest of the copy)."""
+    return f"{', '.join(parts[:-1])} {word} {parts[-1]}"
 
 
 def _top(moments: list[SelectedMoment], findings: list[Finding], kind: str) -> Finding | None:

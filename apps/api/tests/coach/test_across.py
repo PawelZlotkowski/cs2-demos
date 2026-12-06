@@ -16,7 +16,7 @@ from app.main import app
 from app.processing import pipeline as pipe_mod
 from app.repositories.matches import repo
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://testserver/v1")
 
 
 def sse(text: str) -> list[tuple[str, dict]]:

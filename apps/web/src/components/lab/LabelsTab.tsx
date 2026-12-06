@@ -53,9 +53,10 @@ export function LabelsTab() {
     } catch {
       /* storage blocked */
     }
+    // shortcut: picks from the newest 200 matches; page this list when the Lab has more
     api
-      .listMatches()
-      .then((rows) => {
+      .listMatches({ limit: 200 })
+      .then(({ items: rows }) => {
         const ready = rows.filter((r) => r.playerId && r.moments > 0);
         setMatches(ready);
         setMatchId((m) => m || ready[0]?.id || "");

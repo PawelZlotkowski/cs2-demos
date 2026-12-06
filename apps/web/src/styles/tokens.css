@@ -168,7 +168,7 @@
 /* Panels: every block that sits straight on the bone ground outside the Studio wears the
    library's porcelain pane, so the pages read as one product. Rows inside use the tints. */
 :where(.settings-sec, .table-wrap, .stats, .empty, .run-detail, .plan-items > li, .passages,
-  .page-thread, .coach-who, .ab-sides figure, .ds-ex, .pick-score, .main.signin, .library-patterns) {
+  .page-thread, .ab-sides figure, .ds-ex, .pick-score, .main.signin, .library-patterns) {
   background: var(--glass-bg);
   box-shadow: var(--glass-edge), var(--shadow-float);
   border-radius: var(--r-sheet);
@@ -459,9 +459,9 @@ p {
   font-size: var(--fs-14);
 }
 
-/* Shown only when the bar is short of room and the label hides. */
+/* The icon leads its label, and stands alone when the bar is short of room and the label hides. */
 .bar-add-icon {
-  display: none;
+  flex: none;
 }
 
 /* The nav collapses before it can crowd a loaded match or a system notice. */
