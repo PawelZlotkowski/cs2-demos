@@ -9,7 +9,7 @@ description = "Round Reviewer FastAPI foundation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.115",
+  "fastapi==0.141.1",  # openapi.json is this version's output; newer ones describe file uploads differently
   "uvicorn[standard]>=0.30",
   "python-multipart>=0.0.9",
   "pydantic>=2.7",
