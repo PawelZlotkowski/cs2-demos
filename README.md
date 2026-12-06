@@ -58,11 +58,11 @@ For local Python/Node setup, model configuration, recording prerequisites and ch
 
 ## Ownership
 
-**Pawel:** the application: API/parser, detectors, MCP server and tools, agent, RAG, verifier, recording, Studio and the evaluation runners.
+**Pawel:** application integration, API/parser, contracts, replay, recording, accounts, jobs and deployment.
 
-**Aleksander:** clip reviews with written notes (they changed the detectors and prompts and are the few-shot examples) and blind ratings of the model answers.
+**Aleksander:** model configuration, agent/RAG, datasets, bilingual evaluation, fine-tuning experiments and research reporting.
 
-**Both:** blind ratings and the defence. This differs from the split planned in the proposal.
+**Both:** labelling calibration, acceptance, invited-user feedback and the defence.
 
 Use one authoritative backlog: [FINAL-DELIVERY-PLAN](docs/planning/FINAL-DELIVERY-PLAN.md). The integration checklist expands existing RR tasks rather than creating a competing schedule.
 
