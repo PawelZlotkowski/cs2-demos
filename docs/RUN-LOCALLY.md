@@ -13,11 +13,11 @@ llama.cpp and a model; for POV clips, CS2, Steam and CS Demo Manager.
 
 ```powershell
 cd C:\Users\pawel\Documents
-git clone -b development https://github.com/PawelZlotkowski/cs2-demos.git cs2-demos-local
+git clone https://github.com/PawelZlotkowski/cs2-demos.git cs2-demos-local
 cd cs2-demos-local
 ```
 
-Later, to update it: `git switch development; git pull`.
+Later, to update it: `git switch main; git pull`.
 
 To test a pull request (replace `NN` with its number), then go back:
 
@@ -25,7 +25,7 @@ To test a pull request (replace `NN` with its number), then go back:
 git fetch origin pull/NN/head:pr-NN
 git switch pr-NN
 # ... test ...
-git switch development
+git switch main
 ```
 
 After switching, rerun `pip install -e ".[dev]"` and `npm install` if the PR touched

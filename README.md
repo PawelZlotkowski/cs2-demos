@@ -1,15 +1,13 @@
 # Round Reviewer
 
+A browser Studio for reviewing CS2 demos with radar replay, selected moments, recorded clips and an evidence-based coach. Pawel and Aleksander are building it for their university project: first defence **17 November 2026**, final invited-user product and submission **6 December 2026**.
+
+**6 December status (submission):** the app works end to end on one PC: upload, player choice, parse, detectors, six selected moments, player-view clips, checked explanations in English and Polish, Ask and a Coach page across matches. It combines a self-hosted LLM (Gemma 4 26B-A4B on llama.cpp), an agent with tool calling, our own MCP server (`apps/mcp`, 13 tools), hybrid RAG (`apps/api/app/rag`, 338 passages) and a verifier that rejects any claim the demo data does not back. QLoRA fine-tuning and the user study were dropped. Evaluation: `eval/run_comparison.py` (model comparison and blind-rating sheet), `eval/knowledge/run_retrieval.py` (retrieval); results are written to `eval/results/`, which git ignores. Older notes below and under `docs/` are kept as history.
+
 For the standalone Windows labeller, use the **`codex/labeller-recording`** branch
 and [installation and reviewer instructions](docs/LABELER-SETUP.md). Import your own
 Ancient/Anubis demo, choose a player, record the proposed moments, then assess the
 selection, individual signals and player decisions. [Polish quick start](docs/LABELER-FRIEND-INSTRUCTIONS.txt).
-
-**Use this folder for ongoing work:** `C:\Users\pawel\Documents\cs2-demos-studio`.
-
-A browser Studio for reviewing CS2 demos with radar replay, selected moments, recorded clips and an evidence-based coach. Pawel and Aleksander are building it for their university project: first defence **17 November 2026**, final invited-user product and submission **6 December 2026**.
-
-**6 December status (submission):** the app works end to end on one PC: upload, player choice, parse, detectors, six selected moments, player-view clips, checked explanations in English and Polish, Ask and a Coach page across matches. It combines a self-hosted LLM (Gemma 4 26B-A4B on llama.cpp), an agent with tool calling, our own MCP server (`apps/mcp`, 13 tools), hybrid RAG (`apps/api/app/rag`, 338 passages) and a verifier that rejects any claim the demo data does not back. QLoRA fine-tuning and the user study were dropped. Evaluation: `eval/run_comparison.py` (model comparison and blind-rating sheet), `eval/knowledge/run_retrieval.py` (retrieval); results are written to `eval/results/`, which git ignores. Older notes below and under `docs/` are kept as history.
 
 ## Start here
 
@@ -65,5 +63,3 @@ For local Python/Node setup, model configuration, recording prerequisites and ch
 **Both:** labelling calibration, acceptance, invited-user feedback and the defence.
 
 Use one authoritative backlog: [FINAL-DELIVERY-PLAN](docs/planning/FINAL-DELIVERY-PLAN.md). The integration checklist expands existing RR tasks rather than creating a competing schedule.
-
-The other source folders remain intact as recovery copies. Work here going forward. No originals, demos, credentials or runtime databases were deleted or relocated; no commits or pushes were made.

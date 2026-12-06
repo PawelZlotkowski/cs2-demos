@@ -79,3 +79,5 @@ prototype/fixtures/match-room.json
 labeler.env
 # Labellers' exported notes (real player nicknames and Steam IDs)
 data/labels/*-notes*.json
+# Generated launch-video output
+brag-output*/
